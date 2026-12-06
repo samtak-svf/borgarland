@@ -33,7 +33,7 @@ is the main thing a decision log is for.
 | [0006](0006-never-press-submit.md) | Never press submit on the city's live form | Accepted |
 | [0007](0007-approach-the-city-after-the-poc.md) | Approach the city after the proof of concept, not before | Accepted |
 | [0008](0008-photo-analysis-suggests-never-decides.md) | Photo analysis suggests, it never decides | Accepted |
-| [0009](0009-the-registry-stays-in-the-relay.md) | The registry stays in the relay, not behind greenfield's service | Accepted |
+| [0009](0009-the-registry-stays-in-the-relay.md) | The registry stays in the relay, not behind another project's service | Accepted |
 | [0010](0010-the-report-carries-its-own-id.md) | The report carries its own id, and the relay stores it as the row | Accepted |
 | [0011](0011-the-queue-refuses-rather-than-evicts.md) | The offline queue refuses rather than evicts | Accepted |
 | [0012](0012-android-ships-on-a-personal-play-account.md) | Android ships, on a personal Play account and not the party's | Accepted |

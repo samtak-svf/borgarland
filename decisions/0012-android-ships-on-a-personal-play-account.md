@@ -39,7 +39,7 @@ and Play internal testing.
 
 ## Why a personal Play account
 
-The house pattern puts every Android app on the Sósíalistaflokkurinn developer
+The house pattern puts every Android app on the party's developer
 account `5400094003987166957`. Borgarland is a Samtak svf. app, and Rósa Parks
 being stuck on that same party account is an **open severance item**, tracked
 outside this repo. Publishing a second co-op app there would deepen an

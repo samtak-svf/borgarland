@@ -1,4 +1,4 @@
-# 0009 — The registry stays in the relay, not behind greenfield's service
+# 0009 — The registry stays in the relay, not behind another project's service
 
 - **Date:** 2026-08-22
 - **Status:** Accepted
@@ -12,10 +12,10 @@ registered address for the description we send, and reading `SVFNR` for the
 jurisdiction check ([0005](0005-addresses-from-the-registry.md)).
 
 Another project already serves a registry service API over a token-gated HTTP
-boundary, and `samtak-vefur` consumes it: address search and validate, plus
+boundary, and the organisation's website repo consumes it: address search and validate, plus
 Þjóðskrá on a second scope, with the token read in exactly one module and a CI
-grep enforcing that seam. The registry lives in greenfield's Postgres, refreshed
-weekly by cron with an ETag early-exit and an R2 archive, and `samtak-vefur`'s
+grep enforcing that seam. The registry lives in the other project's Postgres, refreshed
+weekly by cron with an ETag early-exit and an R2 archive, and that website repo's
 own founding decision says its D1 never hosts those registries.
 
 The obvious question follows: should Borgarland do the same and delete its copy?
@@ -34,17 +34,17 @@ but "build a new endpoint there, then delete ours here".
 - ➕ The jurisdiction check is a local D1 read inside the same Worker, on the
   critical path of every submission, with no other party involved.
 - ➕ Nothing to credential, nothing to rotate.
-- ➖ We carry a second copy of a registry that greenfield already keeps fresh.
+- ➖ We carry a second copy of a registry that the other project already keeps fresh.
 - ➖ A refresh chore: 38 MB from HMS, regenerate the 8.8 MB seed, load it into
   D1. No cron is wired, so it is manual whenever it starts mattering.
 
-### B. Call greenfield's registry service
+### B. Call the other project's registry service
 - ➕ One registry, kept current in one place by a cron that already runs.
 - ➕ Deletes `registry.ts`, `registry-loader.ts`, `jurisdiction.ts`,
   `refresh-registry.mjs`, the addresses table and its migration, the seed, the
   `iceaddr-ts` dependency and two test files.
 - ➕ `registry:thjodskra` comes with the same token if we ever need it.
-- ➖ Needs a new endpoint in greenfield first: a nearest-by-coordinate query and
+- ➖ Needs a new endpoint in the other project first: a nearest-by-coordinate query and
   `svfnr` on the result. Roughly 65 lines there and a client seam of about 60
   here, plus two secrets and a service token on a 365-day rotation.
 - ➖ **The jurisdiction check becomes an HTTP call to another organisation's
@@ -61,12 +61,12 @@ yet deployed.
 Against that it costs about 125 lines across two repositories and a credential
 with an annual rotation duty.
 
-The decisive cost is not code. `samtak-vefur` proves the seam works across
+The decisive cost is not code. The website repo proves the seam works across
 organisations, but there it backs **form autocomplete**, where an outage
 degrades a suggestion. Here it would gate **the product's core action**. The
 jurisdiction check is what stops a report reaching a city that cannot act on it,
 so when the service does not answer the relay must fail closed and refuse. That
-turns a greenfield outage, a token rotation mistake or a rate-limit 429 into
+turns an outage of the other project's service, a token rotation mistake or a rate-limit 429 into
 "nobody can report anything", on someone else's deploy.
 
 Borgarland is Samtak svf. and that service belongs to another organisation. The
@@ -86,7 +86,7 @@ here is larger than the thing the precedent covers.
 
 ## What would change this
 
-A reverse-geocoding endpoint arriving in greenfield's registry service for its
+A reverse-geocoding endpoint arriving in the other project's registry service for its
 own reasons, so that adopting it costs only the client seam. At that point B is
 roughly 60 lines against a duplicate registry, and the failure-mode argument is
 the only thing left to weigh.
