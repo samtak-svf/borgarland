@@ -24,7 +24,7 @@ struct BorgarlandApp: App {
     /// The project is `borgarland-app` on the personal Google account, the same
     /// owner as the Worker and its D1. Not the party's Firebase project, which
     /// is where Rósa Parks still sends its crashes: this is a Samtak svf. app
-    /// and its data should not sit on Sósíalistaflokkurinn infrastructure (#37).
+    /// and its data should not sit on another organisation's infrastructure (#37).
     init() {
         FirebaseApp.configure()
     }
