@@ -34,7 +34,7 @@ we can read directly.
 port of the data layer of Sveinbjörn Þórðarson's `iceaddr`, written for
 Cloudflare Workers. It is published on npm under MIT
 ([gudrodur/iceaddr-ts](https://github.com/gudrodur/iceaddr-ts)) and that is what
-to depend on; `xj-greenfield` consumes it the same way. The Worker relay runs on
+to depend on; other projects consume it the same way. The Worker relay runs on
 Workers. Use it rather than writing a lookup.
 
 **Two dependencies drop off.** `/location/addresses` and

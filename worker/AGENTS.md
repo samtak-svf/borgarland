@@ -10,7 +10,7 @@ verified to the last decimal against the HMS export. Do not call them. Use
 **`iceaddr-ts`**, a zero-dependency, edge-native port already built for
 Cloudflare Workers. Depend on the **published package** (`iceaddr-ts` on npm,
 MIT, source at [gudrodur/iceaddr-ts](https://github.com/gudrodur/iceaddr-ts)),
-the same way `xj-greenfield` consumes it. Never point a dependency at a local
+the same way other projects consume it. Never point a dependency at a local
 checkout: this repository is public, and a path into one machine's home
 directory resolves nowhere else.
 

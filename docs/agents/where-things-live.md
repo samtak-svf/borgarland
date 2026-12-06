@@ -25,7 +25,7 @@ The reasoning behind this split is [decision 0001](../../decisions/0001-record-f
 
 **One of those files is not in the repository, on purpose.** `private/testers.json`
 holds the tester roster and the contact log, and `private/` is gitignored — the
-same convention `samtak-vefur` uses for anything carrying a name or an address.
+same convention a private sibling repo uses for anything carrying a name or an address.
 Everything in it is personal data about volunteers, so it must never be
 committed, quoted in an issue, or pasted into a PR body. What belongs in public
 is the *lesson*, not the person: when an invite goes wrong, the trap goes in
