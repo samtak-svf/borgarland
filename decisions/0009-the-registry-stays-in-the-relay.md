@@ -11,7 +11,7 @@ It uses that for two things — reverse-looking a coordinate to its nearest
 registered address for the description we send, and reading `SVFNR` for the
 jurisdiction check ([0005](0005-addresses-from-the-registry.md)).
 
-`xj-greenfield` already serves a registry service API over a token-gated HTTP
+Another project already serves a registry service API over a token-gated HTTP
 boundary, and `samtak-vefur` consumes it: address search and validate, plus
 Þjóðskrá on a second scope, with the token read in exactly one module and a CI
 grep enforcing that seam. The registry lives in greenfield's Postgres, refreshed
@@ -69,7 +69,7 @@ so when the service does not answer the relay must fail closed and refuse. That
 turns a greenfield outage, a token rotation mistake or a rate-limit 429 into
 "nobody can report anything", on someone else's deploy.
 
-Borgarland is Samtak svf. and `xj-greenfield` is Sósíalistaflokkurinn. The
+Borgarland is Samtak svf. and that service belongs to another organisation. The
 precedent for crossing that line exists, but the thing being made dependent
 here is larger than the thing the precedent covers.
 
