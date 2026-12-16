@@ -49,7 +49,9 @@
   // refused whatever this says. Turning it back on would only answer 409 to a
   // tester who walks.
   "vars": {
-    "LIVE_SEND": "off"
+    "LIVE_SEND": "off",
+    "RELAY_ENV": "production",
+    "TEST_CAPTURE": "off"
   },
 
   // ⚠ IF YOU EVER ADD AN ENVIRONMENT, GIVE IT `"routes": []`.
@@ -109,5 +111,58 @@
       "database_id": "84af231a-395c-4239-8e23-99dbbc4aad4a",
       "migrations_dir": "migrations"
     }
-  ]
+  ],
+
+  // The test environment (#184): one codebase, one commit, different bindings.
+  // The code that files a real abending is the code testers walk; no second
+  // relay, no second main, no different compatibility_date or bundled data.
+  //
+  // `"routes": []` is load-bearing and must be in the config from the first
+  // commit. Wrangler environments inherit the top-level routes above, and a
+  // first `wrangler deploy --env test` without this key takes
+  // borgarland.samtak.is away from production and kills every installed app.
+  //
+  // The test environment's own D1 (`borgarland-relay-test`, created with
+  // `--jurisdiction eu`) uses migrations-test/: byte-identical copies of every
+  // production migration plus the test-only capture columns. The migration
+  // drift gate in tests/migrations-drift.test.ts keeps the two trees in step.
+  //
+  // LIVE_SEND is committed off here too. The one-submission gate is
+  // per-database, so a test D1 has its own open budget; safety against the
+  // operator rests on this committed-off switch and a CITY_SEND_KEY secret
+  // that is never put on the test environment. Both are reported by
+  // GET /api/health, which names which environment is answering.
+  //
+  // TEST_CAPTURE is the committed-off switch for the test-only capture of the
+  // address and the description as typed. It only enables in RELAY_ENV=test,
+  // and production's schema has no column for either field in any case.
+  "env": {
+    "test": {
+      "name": "borgarland-relay-test",
+      "routes": [],
+      "vars": {
+        "LIVE_SEND": "off",
+        "RELAY_ENV": "test",
+        "TEST_CAPTURE": "off"
+      },
+      "r2_buckets": [
+        {
+          "binding": "PHOTOS",
+          "bucket_name": "borgarland-photos-test",
+          "jurisdiction": "eu"
+        }
+      ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "borgarland-relay-test",
+          // Placeholder until the test D1 is created with
+          // `wrangler d1 create borgarland-relay-test --jurisdiction eu`;
+          // local `wrangler dev --env test` uses local storage and needs no id.
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "migrations-test"
+        }
+      ]
+    }
+  }
 }
