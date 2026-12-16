@@ -27,12 +27,18 @@ interface ReportRow {
   jurisdiction_km: number | null
   accuracy_m: number | null
   session: string | null
+  // Present only in the test environment's schema (migrations-test/), #184.
+  description_typed?: string | null
+  reporter_address?: string | null
 }
 
-const COLUMNS =
-  'id, category_slug, latitude, longitude, description, photo_count, photo_bytes, ' +
-  'dry_run, created_at, sent_at, city_status, city_reference, rejection, outcome, outcome_at, ' +
-  'app_version, photo_mimes, city_payload, jurisdiction_km, accuracy_m, session'
+const COLUMN_NAMES = [
+  'id', 'category_slug', 'latitude', 'longitude', 'description', 'photo_count', 'photo_bytes',
+  'dry_run', 'created_at', 'sent_at', 'city_status', 'city_reference', 'rejection', 'outcome',
+  'outcome_at', 'app_version', 'photo_mimes', 'city_payload', 'jurisdiction_km', 'accuracy_m', 'session',
+] as const
+
+const COLUMNS = COLUMN_NAMES.join(', ')
 
 export interface NewReport {
   id: string
@@ -60,37 +66,47 @@ export interface NewReport {
   accuracyM?: number | null
   /** Which launch of the app filed this, joining the report to its telemetry walk (#186). */
   session?: string | null
+  /**
+   * Test-only captured content (#184). Present (even as null) only when the
+   * test capture gate is on; production never passes these, so its INSERT does
+   * not name columns its schema lacks.
+   */
+  descriptionTyped?: string | null
+  reporterAddress?: string | null
 }
 
 export async function insertReport(db: D1Database, report: NewReport): Promise<ReportRecord> {
+  const columns: string[] = [...COLUMN_NAMES]
+  const values: unknown[] = [
+    report.id,
+    report.category,
+    report.latitude,
+    report.longitude,
+    report.description,
+    report.photoCount,
+    report.photoBytes,
+    report.dryRun ? 1 : 0,
+    report.createdAt,
+    report.sentAt,
+    report.cityStatus,
+    report.cityReference,
+    report.rejection,
+    null, // outcome
+    null, // outcome_at
+    report.appVersion ?? null,
+    report.photoMimes ? JSON.stringify(report.photoMimes) : null,
+    report.cityPayload ? JSON.stringify(report.cityPayload) : null,
+    report.jurisdictionKm ?? null,
+    report.accuracyM ?? null,
+    report.session ?? null,
+  ]
+  if (report.descriptionTyped !== undefined || report.reporterAddress !== undefined) {
+    columns.push('description_typed', 'reporter_address')
+    values.push(report.descriptionTyped ?? null, report.reporterAddress ?? null)
+  }
   await db
-    .prepare(
-      `INSERT INTO reports (${COLUMNS})
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(
-      report.id,
-      report.category,
-      report.latitude,
-      report.longitude,
-      report.description,
-      report.photoCount,
-      report.photoBytes,
-      report.dryRun ? 1 : 0,
-      report.createdAt,
-      report.sentAt,
-      report.cityStatus,
-      report.cityReference,
-      report.rejection,
-      null, // outcome
-      null, // outcome_at
-      report.appVersion ?? null,
-      report.photoMimes ? JSON.stringify(report.photoMimes) : null,
-      report.cityPayload ? JSON.stringify(report.cityPayload) : null,
-      report.jurisdictionKm ?? null,
-      report.accuracyM ?? null,
-      report.session ?? null,
-    )
+    .prepare(`INSERT INTO reports (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`)
+    .bind(...values)
     .run()
   return {
     id: report.id,
@@ -115,6 +131,8 @@ export async function insertReport(db: D1Database, report: NewReport): Promise<R
     jurisdictionKm: report.jurisdictionKm ?? null,
     accuracyM: report.accuracyM ?? null,
     session: report.session ?? null,
+    descriptionTyped: report.descriptionTyped ?? null,
+    reporterAddress: report.reporterAddress ?? null,
   }
 }
 
@@ -132,7 +150,9 @@ export function isDuplicateKey(error: unknown): boolean {
 }
 
 export async function getReport(db: D1Database, id: string): Promise<ReportRecord | null> {
-  const result = await db.prepare(`SELECT ${COLUMNS} FROM reports WHERE id = ?`).bind(id).all()
+  // SELECT * so the test environment's extra capture columns read back while
+  // production's narrower schema (which lacks them) still works unchanged.
+  const result = await db.prepare('SELECT * FROM reports WHERE id = ?').bind(id).all()
   const row = result.results?.[0] as unknown as ReportRow | undefined
   return row ? mapRow(row) : null
 }
@@ -177,6 +197,8 @@ function mapRow(row: ReportRow): ReportRecord {
     jurisdictionKm: row.jurisdiction_km,
     accuracyM: row.accuracy_m,
     session: row.session,
+    descriptionTyped: row.description_typed ?? null,
+    reporterAddress: row.reporter_address ?? null,
   }
 }
 

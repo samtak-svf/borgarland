@@ -121,3 +121,67 @@ export function isLiveSendEnabled(env: GateEnv): boolean {
 export function isDryRun(env: GateEnv): boolean {
   return !isLiveSendEnabled(env)
 }
+
+// ---------------------------------------------------------------------------
+// Which environment is answering, and the test-only content capture (#184).
+//
+// The test environment has its own D1, so the one-submission gate is per
+// database and its safety rests on the committed-off LIVE_SEND switch and a
+// CITY_SEND_KEY that is never put there. GET /api/health names the environment
+// so an operator reading a response always knows which relay answered.
+//
+// Production deliberately keeps neither the reporter's address nor the
+// description as typed (#163, decision 0015). Those two fields live only in the
+// test environment's schema (migrations-test/), behind a second committed-off
+// switch, TEST_CAPTURE, that only enables when RELAY_ENV is `test`. A value
+// that is not exactly `on` is reported as `unrecognised` rather than guessed at,
+// mirroring LIVE_SEND, because a typo must not read as a deliberate decision.
+// ---------------------------------------------------------------------------
+
+type EnvironmentEnv = Pick<Env, 'RELAY_ENV'>
+type CaptureEnv = Pick<Env, 'RELAY_ENV' | 'TEST_CAPTURE'>
+
+/** `unknown` for an absent or unrecognised binding, never a guessed production. */
+export type RelayEnvironment = 'production' | 'test' | 'unknown'
+
+export function resolveEnvironment(env: EnvironmentEnv): RelayEnvironment {
+  if (typeof env.RELAY_ENV !== 'string') return 'unknown'
+  const normalised = env.RELAY_ENV.trim().toLowerCase()
+  if (normalised === 'production') return 'production'
+  if (normalised === 'test') return 'test'
+  return 'unknown'
+}
+
+export type CaptureSwitchPosition = 'on' | 'off' | 'unrecognised'
+export type TypedContentCaptureState = 'enabled' | 'off'
+
+export interface TypedContentCaptureReadout {
+  state: TypedContentCaptureState
+  environment: RelayEnvironment
+  switch: CaptureSwitchPosition
+}
+
+function readCaptureSwitch(value: unknown): CaptureSwitchPosition {
+  if (typeof value !== 'string') return 'off'
+  const normalised = value.trim().toLowerCase()
+  if (normalised === '') return 'off'
+  if (normalised === 'on') return 'on'
+  if (normalised === 'off') return 'off'
+  return 'unrecognised'
+}
+
+/**
+ * The capture gate, resolved. Conditions only, safe to serialise. `enabled`
+ * requires BOTH the test environment and the switch on; production is off
+ * whatever the switch says.
+ */
+export function resolveTypedContentCapture(env: CaptureEnv): TypedContentCaptureReadout {
+  const environment = resolveEnvironment(env)
+  const position = readCaptureSwitch(env.TEST_CAPTURE)
+  const state: TypedContentCaptureState = environment === 'test' && position === 'on' ? 'enabled' : 'off'
+  return { state, environment, switch: position }
+}
+
+export function isTypedContentCaptureEnabled(env: CaptureEnv): boolean {
+  return resolveTypedContentCapture(env).state === 'enabled'
+}

@@ -40,6 +40,25 @@ npm test               # vitest run
 npm run check          # both
 ```
 
+The test environment (#184) is a Wrangler environment in `wrangler.jsonc`:
+the same code, `main`, `compatibility_date` and bundled data files, with its
+own Worker name, D1 binding (`migrations-test/`) and photo bucket. Its
+`"routes": []` is pinned by `tests/wrangler-env.test.ts` because a Wrangler
+environment otherwise inherits production's custom domain on deploy. For
+loopback capture with no build:
+
+```bash
+npx wrangler dev --env test --var TEST_CAPTURE:on
+```
+
+`TEST_CAPTURE` is committed `"off"` in both environments, and capture only
+enables with `RELAY_ENV=test` and the switch `on`; production's schema has no
+columns for the two captured fields in any case. The test environment's D1 is
+separate, so the one-submission gate is per-database there: its safety rests on
+the committed-off `LIVE_SEND` switch and a `CITY_SEND_KEY` that is never put on
+the test environment. `GET /api/health` names the environment answering and the
+capture switch's resolved state.
+
 Bundle check (does not deploy, touches no Cloudflare account; it only bundles
 locally — `--dry-run` exits before any API call):
 
@@ -339,7 +358,8 @@ All bodies are JSON except `POST /api/reports`, which is multipart (photos).
   `404` for an index never stored or already expired.
 - `GET /api/health` — operational readout, not part of the app contract.
   `{ status, dryRun, liveSend: { state, switch, key }, oneSubmission: { claimed,
-  cityReference }, registry: { rows, snapshotAt, ageDays, seededRows } }`.
+  cityReference }, environment, typedContentCapture: { state, environment, switch },
+  registry: { rows, snapshotAt, ageDays, seededRows } }`.
   `oneSubmission` is the state health could not see before #181: it reported
   `armed` while the row was already claimed, which is a relay that would refuse
   everything it received. `dryRun` is the consequence and

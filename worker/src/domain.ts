@@ -82,6 +82,14 @@ export interface ReportRecord {
   accuracyM: number | null
   /** Which launch of the app filed this, joining the report to its telemetry walk (#186). Null for a row written before the column existed. */
   session: string | null
+  /**
+   * Test-only captured content (#184): the description before the crew block
+   * was composed onto it and the address the request carried, kept as sent.
+   * Always null in production — its schema has no column for either, and
+   * capture is disabled there by configuration and by design (decision 0015).
+   */
+  descriptionTyped: string | null
+  reporterAddress: string | null
 }
 
 /** An error the client can fix; mapped to a 4xx response with `code`. */
