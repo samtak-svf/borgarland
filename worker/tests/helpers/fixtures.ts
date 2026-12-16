@@ -21,11 +21,15 @@ const RELAY_FIELDS = (relayRequestJson as unknown as { fields: Record<string, un
 // does. Reading only 0001 would mean a table added in a later migration exists
 // in production and not in the tests, which is a failure that looks like a
 // passing suite.
-export const MIGRATION_SQL = readdirSync('migrations')
-  .filter((name) => name.endsWith('.sql'))
-  .sort()
-  .map((name) => readFileSync(`migrations/${name}`, 'utf8'))
-  .join('\n')
+function migrationSql(dir: string): string {
+  return readdirSync(dir)
+    .filter((name) => name.endsWith('.sql'))
+    .sort()
+    .map((name) => readFileSync(`${dir}/${name}`, 'utf8'))
+    .join('\n')
+}
+
+export const MIGRATION_SQL = migrationSql('migrations')
 
 // Laugavegur 1 is the registry's own coordinate (verified against the HMS
 // export to the last decimal — see docs/research/payload-map.md).
@@ -103,6 +107,12 @@ export interface TestAppOptions {
    */
   uniqueIds?: boolean
   cityFetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+  /** Which migration tree builds the SQLite schema (#184). Default: production's. */
+  schema?: 'production' | 'test'
+  /** The RELAY_ENV binding; absent unless a test sets it. */
+  environment?: string
+  /** The TEST_CAPTURE binding; absent unless a test sets it. */
+  testCapture?: string
 }
 
 export interface TestApp {
@@ -182,7 +192,7 @@ export function getPhoto(app: TestApp['app'], id: string, index: number, key: st
 
 export function createTestApp(options: TestAppOptions = {}): TestApp {
   const sqlite = new DatabaseSync(':memory:')
-  sqlite.exec(MIGRATION_SQL)
+  sqlite.exec(options.schema === 'test' ? migrationSql('migrations-test') : MIGRATION_SQL)
   const db = new FakeD1(sqlite) as unknown as D1Database
 
   const cityFetch =
@@ -197,6 +207,8 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     ...(options.live ? { LIVE_SEND: 'on', CITY_SEND_KEY: TEST_LIVE_KEY } : {}),
     ...('liveSend' in options ? { LIVE_SEND: options.liveSend } : {}),
     ...('citySendKey' in options ? { CITY_SEND_KEY: options.citySendKey } : {}),
+    ...(options.environment !== undefined ? { RELAY_ENV: options.environment } : {}),
+    ...(options.testCapture !== undefined ? { TEST_CAPTURE: options.testCapture } : {}),
   }
 
   const app = createApp(env, {

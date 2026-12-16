@@ -25,4 +25,16 @@ export interface Env {
   LIVE_SEND?: string
   /** Secret binding. Absent or weak → the relay stays in dry run. */
   CITY_SEND_KEY?: string
+  /**
+   * Plain var naming this deployment's environment (`production` or `test`).
+   * It is read by GET /api/health and is one half of the test-only capture
+   * gate; production's schema has no column for either captured field anyway.
+   */
+  RELAY_ENV?: string
+  /**
+   * Plain var for the test-only capture of the address and the description as
+   * typed (#184). Committed `"off"` in wrangler.jsonc for every environment;
+   * only `"on"` with `RELAY_ENV` = `test` enables it.
+   */
+  TEST_CAPTURE?: string
 }

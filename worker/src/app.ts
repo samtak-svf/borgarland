@@ -40,7 +40,14 @@ import { postcodeLookup } from 'iceaddr-ts/postcodes'
 import { checkJurisdiction, MAX_NEAREST_ADDRESS_KM } from './jurisdiction'
 import type { CityPayload, CitySubmitOutcome } from './adapters/reykjavik'
 import { buildCityPayload, isKnownCategory, submitCityPayload } from './adapters/reykjavik'
-import { isDryRun, isLiveSendEnabled, resolveLiveSend } from './config'
+import {
+  isDryRun,
+  isLiveSendEnabled,
+  isTypedContentCaptureEnabled,
+  resolveEnvironment,
+  resolveLiveSend,
+  resolveTypedContentCapture,
+} from './config'
 import {
   claimLiveReport,
   completeLiveReport,
@@ -269,6 +276,9 @@ export function createApp(env: Env, deps: AppDeps): (request: Request) => Promis
 
     const emailValue = form.get('email')
     const email = typeof emailValue === 'string' && emailValue.trim() !== '' ? emailValue.trim() : null
+    // The address as the request actually carried it, for the test-only
+    // capture below (#184). Never used for the city or for a log line.
+    const typedAddress = typeof emailValue === 'string' && emailValue.trim() !== '' ? emailValue : null
 
     // Which build filed this report, from the app's own User-Agent (#128) —
     // deliberately not the raw header: a raw UA would carry the device model,
@@ -407,6 +417,11 @@ export function createApp(env: Env, deps: AppDeps): (request: Request) => Promis
     // previously reachable only through the refusal path's log line (#186).
     const jurisdictionKm = Math.round(jurisdiction.km * 100) / 100
 
+    // Test-only capture of the address and the description as typed (#184).
+    // Off by default everywhere; requires RELAY_ENV=test AND TEST_CAPTURE=on,
+    // and production's schema has no column for either field in any case.
+    const captureTypedContent = isTypedContentCaptureEnabled(env)
+
     const base: Omit<NewReport, 'dryRun' | 'sentAt' | 'cityStatus' | 'cityReference' | 'rejection'> = {
       // The app's id when it sent one, so the row IS the report the app is
       // talking about and a repeat finds it. Otherwise ours, as before.
@@ -426,6 +441,9 @@ export function createApp(env: Env, deps: AppDeps): (request: Request) => Promis
       jurisdictionKm,
       accuracyM,
       session: session === '' ? null : session,
+      ...(captureTypedContent
+        ? { descriptionTyped: description, reporterAddress: typedAddress }
+        : {}),
     }
 
     // Kept so the report can be REVIEWED before anybody decides it is worth
@@ -742,6 +760,11 @@ export function createApp(env: Env, deps: AppDeps): (request: Request) => Promis
         // decision 0006's one has been taken. `armed` says a promote is
         // permitted; this says whether one would still succeed.
         oneSubmission: await readOneSubmission(db),
+        // Which environment is answering (#184). The test environment has its
+        // own D1 and therefore its own one-submission budget; the operator
+        // reading health must be able to tell it apart from production.
+        environment: resolveEnvironment(env),
+        typedContentCapture: resolveTypedContentCapture(env),
         registry,
       },
       loaded ? 200 : 503,
