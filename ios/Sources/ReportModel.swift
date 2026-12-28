@@ -369,8 +369,12 @@ final class ReportModel: ObservableObject {
         state = copy
     }
 
-    func onPhotoCaptured(bytes: Data, rotationDegrees: Int, captureElapsedMs: Int) {
-        let photo = PhotoBytes.photo(from: bytes, rotationDegrees: rotationDegrees)
+    func onPhotoCaptured(bytes: Data, captureElapsedMs: Int) {
+        // The wire copy: bounded and re-encoded (#230, mirroring Android
+        // #228). The coordinate is still read from the ORIGINAL bytes below,
+        // because the re-encode is what strips the EXIF block it can come
+        // from — the same load-bearing order as the Kotlin caller.
+        let photo = PhotoBytes.photo(from: bytes)
         update { state in
             state.photo = photo
             state.photoError = nil
@@ -396,9 +400,12 @@ final class ReportModel: ObservableObject {
             }
         }
         photoCapturedAt = Date()
+        // The size reported is the one that will be uploaded, not the one
+        // the camera produced: the queued report carries the bounded bytes,
+        // so the two numbers agree only if this is the uploaded size.
         Telemetry.shared.track(.photoCaptured(
             elapsedMs: captureElapsedMs,
-            bytes: bytes.count,
+            bytes: photo.bytes.count,
             mime: Telemetry.normalizedMime(photo.mime)
         ))
 
