@@ -6,7 +6,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.view.ViewCompat
@@ -125,8 +124,11 @@ class DetailsScreenImeTest {
         // in the tree — that is the shape #110 was reported in.
         val buttonBottom = composeRule.onNodeWithText("Áfram")
             .fetchSemanticsNode().boundsInRoot.bottom
-        val keyboardTop = composeRule.onRoot()
-            .fetchSemanticsNode().boundsInRoot.height - imeBottomPx()
+        // The decor view's height, not onRoot(): this screen grows a second
+        // semantics root (a popup layer) and onRoot() then matches both —
+        // measured on run 52390743291. The decor height is the window height
+        // the root bounds are measured against, by construction.
+        val keyboardTop = composeRule.activity.window.decorView.height - imeBottomPx()
         assertTrue(
             "Áfram bottom ($buttonBottom px) must end at or above the keyboard " +
                 "top ($keyboardTop px) with the keyboard up; behind it means the " +
