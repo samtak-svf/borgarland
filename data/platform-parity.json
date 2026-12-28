@@ -237,11 +237,11 @@
     },
     {
       "name": "photo-upload-bound",
-      "intent": "android-only",
-      "reason": "#228 bounds the longest edge at 2048 px and re-encodes at q85 on Android, which is what turned a 4032x3024 capture of 1,068,239 bytes into a 30,549-byte upload on the A71 on 2026-09-15 (data/field-tests.json). iOS hands the capture's own bytes to the wire, so the city's upload limit — recorded as unknown in data/reykjavik-form.json, with 1.1 MB and 2.66 MB as the measured captures — is met for the first time by a photograph rather than bounded by us. Declared one-sided here rather than left undeclared, which is what it was until now: check-parity was green without this row because nothing was looking. #230 carries the iOS half and the decision it needs either way.",
+      "intent": "parity",
+      "what": "The photograph that goes on the wire is bounded on both platforms: the longest edge is kept at 2048 px and the bytes are re-encoded as JPEG at quality 85, which also strips the capture's metadata beyond the pixels (Android #228, iOS #230). The bound exists because data/reykjavik-form.json records the city's maximum upload size as unknown — its client sets no maxSize, so the limit is found by uploading until something breaks, and the uplink is the only place a report can fail with nothing to show for it. A capture that cannot be decoded goes up as the camera produced it rather than not at all, and the gallery copy keeps the original bytes either way (decision 0018).",
       "detect": {
         "android": { "paths": ["android/app/src/main/kotlin"], "pattern": "PhotoUpload" },
-        "ios": { "paths": ["ios/Sources", "ios/BorgarlandCore/Sources"], "pattern": "MAX_EDGE|photo-upload-bound" }
+        "ios": { "paths": ["ios/Sources", "ios/BorgarlandCore/Sources"], "pattern": "PhotoUpload" }
       }
     },
     {

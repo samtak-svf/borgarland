@@ -77,7 +77,7 @@ struct CameraScreen: View {
         .onAppear {
             camera.onPhotoCaptured = { data, captureElapsedMs in
                 Task { @MainActor in
-                    model.onPhotoCaptured(bytes: data, rotationDegrees: 0, captureElapsedMs: captureElapsedMs)
+                    model.onPhotoCaptured(bytes: data, captureElapsedMs: captureElapsedMs)
                 }
             }
             camera.onPhotoError = { message in
