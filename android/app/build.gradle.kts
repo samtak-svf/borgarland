@@ -60,6 +60,10 @@ android {
         // rule: the hardcoded default must never reach a store.
         versionCode = (System.getenv("BORGARLAND_VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("BORGARLAND_VERSION_NAME") ?: "0.1.2"
+        // The androidTest source set (#231) runs under the standard AndroidX
+        // runner. Without this the instrumentation APK has no runner to launch
+        // it with and connectedDebugAndroidTest finds nothing to run.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -165,6 +169,16 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation(libs.junit)
+
+    // The androidTest source set (#231): the first check in the Android
+    // pipeline that can see a rendered layout. The JVM unit tests above
+    // cannot raise a soft keyboard or measure a bounds check against the IME
+    // window, which is exactly how #110 shipped — green everywhere, broken on
+    // a phone. These are androidTest-only: nothing here reaches the app.
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    debugImplementation(libs.androidx.ui.test.manifest)
 
     // The real org.json, for unit tests only. Android ships a STUB of it on the
     // JVM test classpath whose every method throws "not mocked", which is why

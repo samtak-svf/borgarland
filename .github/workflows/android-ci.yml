@@ -17,6 +17,13 @@
 # jobs fail for different reasons.
 #
 # ubuntu-latest minutes are free because this repository is public.
+#
+# The `uitest` job below is the Android half of the same argument ios-ci.yml
+# makes for its simulator job (#231): a rendered layout is the one thing the
+# jobs above cannot see. #110 — the keyboard covering the submit button —
+# compiled and passed every JVM test on its way to a phone. That job runs the
+# androidTest source set on a hosted emulator; it is a separate job so a
+# layout failure and a compile failure are never diagnosed as each other.
 name: android-ci
 
 # The filter names the four data files this app bundles rather than `data/**`
@@ -106,3 +113,122 @@ jobs:
       # why the duplication is deliberate rather than an oversight.
       - name: Unit tests
         run: ./gradlew testDebugUnitTest
+
+  # The only Android check in this repository that can see a layout (#231).
+  #
+  # Every Android defect this project has found by hand came from a screen: the
+  # keyboard hiding the submit button (#110) is the one this job's first test
+  # reproduces in miniature. The `build` job above compiles, lints and runs
+  # JVM tests, none of which can raise a soft keyboard or measure a widget
+  # against the IME window, so a layout defect passes it all the way to a
+  # device walk. A hosted emulator catches that shape for the price of a job
+  # on a runner this public repository already gets free (see
+  # docs/agents/ci-runners.md). It does NOT replace a phone in a hand;
+  # data/field-tests.json exists because the two find different things.
+  #
+  # ubuntu-latest only, like the rest of this workflow: a self-hosted lane
+  # would add an always-on machine as a failure mode on a repository whose
+  # hosted minutes do not run out, and the emulator needs KVM, which the
+  # hosted Linux image provides and a workstation does not reliably.
+  uitest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      # An x86_64 system image without KVM falls back to translation and the
+      # boot alone eats the job. The hosted image ships /dev/kvm locked to
+      # root:kvm, and the emulator action decides hardware acceleration by
+      # testing whether the runner user can open it read-write. Measured on
+      # run 52387699521: the udev rule alone did not take effect on this image,
+      # the action read the device as unavailable, launched the emulator with
+      # `-accel off`, the emulator refused software emulation of an x86_64
+      # image, and the job burned its whole 600 s boot timeout polling a
+      # device that would never appear. The chmod is what makes the device
+      # actually openable; the rule stays as the documented shape of the fix,
+      # and `disable-linux-hw-accel: false` below stops the action from
+      # second-guessing it into the `-accel off` path — if KVM is truly absent
+      # the emulator now fails at launch in seconds, not after ten minutes.
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --action=change
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+
+      # Deterministic IME conditions, the subject of the test:
+      #
+      # - No hardware keyboard. An emulator with a hardware keyboard attached
+      #   suppresses the software one, and the software keyboard is the entire
+      #   subject of these tests; without this the field takes focus and no IME
+      #   window ever appears. `enable-hw-keyboard: false` plus forcing
+      #   hw.keyboard=no in the generated config (the pixel_6 profile enables
+      #   one by default) removes it structurally, and the settings line
+      #   belt-and-braces it at runtime.
+      # - No window animations. The IME inset animates in over a few hundred
+      #   milliseconds, and a geometry assertion read mid-animation measures a
+      #   keyboard that has not finished arriving. The action's
+      #   `disable-animations` default (true) zeroes the animation scales
+      #   right after boot, before the script runs.
+      # - A ready IME. Measured across runs 52389815066, 52390743291,
+      #   52391551507, 52392631637 and 52393494789: with everything above in
+      #   place, the keyboard appeared on some runs and never on others. A tap
+      #   landing before the input-method service has settled takes focus and
+      #   shows nothing, sometimes for tens of seconds. The script therefore
+      #   waits for a default input method to exist and enables it before the
+      #   test run; the test's own tap-retry is the second line, not the fix.
+      #
+      # API 34 google_apis x86_64 is the newest level the hosted image boots
+      # quickly with KVM; the layout code under test (WindowInsets IME
+      # handling) has behaved the same since API 30.
+      - name: Run the layout tests on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-linux-hw-accel: false
+          enable-hw-keyboard: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # The pixel_6 profile's generated config enables a hardware keyboard,
+          # and a hardware keyboard attached to the emulator suppresses the
+          # software one — the field takes focus, no IME window appears, and
+          # the test's wait for a nonzero IME inset times out (measured on run
+          # 52389815066). Force hw.keyboard=no in the generated config before
+          # launch; the grep line leaves the applied value in the job log.
+          pre-emulator-launch-script: |
+            CFG="$HOME/.android/avd/test.avd/config.ini"; if grep -q '^hw.keyboard=' "$CFG"; then sed -i 's/^hw.keyboard=.*/hw.keyboard=no/' "$CFG"; else echo 'hw.keyboard=no' >> "$CFG"; fi; grep '^hw.keyboard=' "$CFG"
+          script: |
+            adb shell settings put secure show_ime_with_hard_keyboard 0
+            adb shell ime list -s
+            for i in $(seq 1 30); do v=$(adb shell settings get secure default_input_method); echo "default_input_method=$v (try $i)"; [ -n "$v" ] && [ "$v" != "null" ] && break; sleep 2; done
+            adb shell ime enable "$(adb shell settings get secure default_input_method)"
+            cd android && ./gradlew connectedDebugAndroidTest
+
+      # Failure reports are in here, which is the whole point on a machine
+      # nobody can look at. `if: always()` because a failed suite is when
+      # somebody is most likely to be reading them.
+      - name: Keep the emulator test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Borgarland-androidtest-results
+          path: |
+            android/app/build/reports/androidTests/connected
+            android/app/build/outputs/androidTest-results/connected
+          retention-days: 14
+          if-no-files-found: warn
