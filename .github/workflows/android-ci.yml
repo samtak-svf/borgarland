@@ -183,6 +183,13 @@ jobs:
       #   keyboard that has not finished arriving. The action's
       #   `disable-animations` default (true) zeroes the animation scales
       #   right after boot, before the script runs.
+      # - A ready IME. Measured across runs 52389815066, 52390743291,
+      #   52391551507, 52392631637 and 52393494789: with everything above in
+      #   place, the keyboard appeared on some runs and never on others. A tap
+      #   landing before the input-method service has settled takes focus and
+      #   shows nothing, sometimes for tens of seconds. The script therefore
+      #   waits for a default input method to exist and enables it before the
+      #   test run; the test's own tap-retry is the second line, not the fix.
       #
       # API 34 google_apis x86_64 is the newest level the hosted image boots
       # quickly with KVM; the layout code under test (WindowInsets IME
@@ -207,6 +214,9 @@ jobs:
             CFG="$HOME/.android/avd/test.avd/config.ini"; if grep -q '^hw.keyboard=' "$CFG"; then sed -i 's/^hw.keyboard=.*/hw.keyboard=no/' "$CFG"; else echo 'hw.keyboard=no' >> "$CFG"; fi; grep '^hw.keyboard=' "$CFG"
           script: |
             adb shell settings put secure show_ime_with_hard_keyboard 0
+            adb shell ime list -s
+            for i in $(seq 1 30); do v=$(adb shell settings get secure default_input_method); echo "default_input_method=$v (try $i)"; [ -n "$v" ] && [ "$v" != "null" ] && break; sleep 2; done
+            adb shell ime enable "$(adb shell settings get secure default_input_method)"
             cd android && ./gradlew connectedDebugAndroidTest
 
       # Failure reports are in here, which is the whole point on a machine
