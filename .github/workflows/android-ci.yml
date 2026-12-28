@@ -17,6 +17,13 @@
 # jobs fail for different reasons.
 #
 # ubuntu-latest minutes are free because this repository is public.
+#
+# The `uitest` job below is the Android half of the same argument ios-ci.yml
+# makes for its simulator job (#231): a rendered layout is the one thing the
+# jobs above cannot see. #110 — the keyboard covering the submit button —
+# compiled and passed every JVM test on its way to a phone. That job runs the
+# androidTest source set on a hosted emulator; it is a separate job so a
+# layout failure and a compile failure are never diagnosed as each other.
 name: android-ci
 
 # The filter names the four data files this app bundles rather than `data/**`
@@ -106,3 +113,90 @@ jobs:
       # why the duplication is deliberate rather than an oversight.
       - name: Unit tests
         run: ./gradlew testDebugUnitTest
+
+  # The only Android check in this repository that can see a layout (#231).
+  #
+  # Every Android defect this project has found by hand came from a screen: the
+  # keyboard hiding the submit button (#110) is the one this job's first test
+  # reproduces in miniature. The `build` job above compiles, lints and runs
+  # JVM tests, none of which can raise a soft keyboard or measure a widget
+  # against the IME window, so a layout defect passes it all the way to a
+  # device walk. A hosted emulator catches that shape for the price of a job
+  # on a runner this public repository already gets free (see
+  # docs/agents/ci-runners.md). It does NOT replace a phone in a hand;
+  # data/field-tests.json exists because the two find different things.
+  #
+  # ubuntu-latest only, like the rest of this workflow: a self-hosted lane
+  # would add an always-on machine as a failure mode on a repository whose
+  # hosted minutes do not run out, and the emulator needs KVM, which the
+  # hosted Linux image provides and a workstation does not reliably.
+  uitest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      # An x86_64 system image without KVM falls back to translation and the
+      # boot alone eats the job. The hosted image ships /dev/kvm but locked to
+      # root; this is the udev rule the emulator action's own README prescribes
+      # for GitHub-hosted Linux runners.
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --action=change
+
+      # The two settings before the test run are the subject of the test, made
+      # deterministic:
+      #
+      # - show_ime_with_hardware off: an emulator with a hardware keyboard
+      #   attached suppresses the software one, and the software keyboard is
+      #   the entire subject of these tests. Without this the field takes
+      #   focus and no IME window ever appears.
+      # - animation scales at zero: the IME inset animates in over a few
+      #   hundred milliseconds, and a geometry assertion read mid-animation
+      #   measures a keyboard that has not finished arriving.
+      #
+      # API 34 google_apis x86_64 is the newest level the hosted image boots
+      # quickly with KVM; the layout code under test (WindowInsets IME
+      # handling) has behaved the same since API 30.
+      - name: Run the layout tests on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb shell settings put secure show_ime_with_hardware 0
+            adb shell settings put global show_ime_with_hardware 0
+            adb shell settings put global window_animation_scale 0
+            adb shell settings put global transition_animation_scale 0
+            adb shell settings put global animator_duration_scale 0
+            cd android && ./gradlew connectedDebugAndroidTest
+
+      # Failure reports are in here, which is the whole point on a machine
+      # nobody can look at. `if: always()` because a failed suite is when
+      # somebody is most likely to be reading them.
+      - name: Keep the emulator test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Borgarland-androidtest-results
+          path: |
+            android/app/build/reports/androidTests/connected
+            android/app/build/outputs/androidTest-results/connected
+          retention-days: 14
+          if-no-files-found: warn
