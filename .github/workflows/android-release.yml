@@ -144,6 +144,7 @@ jobs:
             android/app/build/outputs/apk/release/app-release.apk
             android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
+          retention-days: 14
 
       - name: Publish a GitHub release
         if: github.event_name == 'push'
