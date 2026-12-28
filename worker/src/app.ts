@@ -33,6 +33,7 @@ import {
   readAccuracy,
   readCoordinate,
   readDescription,
+  readIntent,
 } from './domain'
 import type { Registry } from './registry'
 import { describeAddress } from './registry'
@@ -272,6 +273,14 @@ export function createApp(env: Env, deps: AppDeps): (request: Request) => Promis
     // it is stated in the block the crew reads and kept on the row.
     const accuracyM = readAccuracy(form.get('accuracy'))
 
+    // Whether this report was meant for real (#183). Read AFTER the duplicate
+    // short-circuit above, beside accuracy: a re-posted reportId returns the
+    // original row — and its original intent — unchanged, even if this
+    // request's intent differs or is invalid. Absent reads as `test` ("not
+    // marked real"); it informs the operator only and is never forwarded
+    // (decision 0017), so it is kept off ReportDraft and buildCityPayload.
+    const intent = readIntent(form.get('intent'))
+
     const description = readDescription(form.get('description'), maxDescriptionLength)
 
     const emailValue = form.get('email')
@@ -441,6 +450,7 @@ export function createApp(env: Env, deps: AppDeps): (request: Request) => Promis
       jurisdictionKm,
       accuracyM,
       session: session === '' ? null : session,
+      intent,
       ...(captureTypedContent
         ? { descriptionTyped: description, reporterAddress: typedAddress }
         : {}),

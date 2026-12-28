@@ -196,6 +196,10 @@ object RelayClient {
             // contract, so a null here is refused by the loop below rather
             // than quietly dropping the one channel the reporter has back.
             "email" -> payload.email
+            // Whether this report was meant for real (#183). Always written:
+            // the payload's intent is non-null, so a new build sends the
+            // explicit value either way and the relay never has to guess.
+            "intent" -> payload.intent.wire
             // Written as parts below, never as text.
             "photo" -> null
             else -> null

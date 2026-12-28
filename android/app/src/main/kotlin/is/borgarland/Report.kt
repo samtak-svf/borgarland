@@ -20,6 +20,17 @@ data class Photo(
     val sizeBytes: Int get() = bytes.size
 }
 
+/**
+ * Whether this report was meant for real (#183): the summary screen's
+ * toggle, on the wire as a fixed enum and never free text. Non-null with a
+ * TEST default — a new build always sends it explicitly — and it informs
+ * the operator only: nothing on either side gates on it (decision 0017).
+ */
+enum class ReportIntent(val wire: String) {
+    TEST("test"),
+    REAL("real"),
+}
+
 data class Payload(
     /** Category slug, one of the twelve in the facts file. */
     val categorySlug: String,
@@ -64,6 +75,13 @@ data class Payload(
      * Nothing on either side gates on it.
      */
     val accuracyM: Int? = null,
+    /**
+     * Whether this report was meant for real (#183). Always sent by a new
+     * build, explicit either way; frozen onto a queued report at enqueue
+     * time, because the intent belongs to the report, not to whatever the
+     * toggle says when the phone finally sends it.
+     */
+    val intent: ReportIntent = ReportIntent.TEST,
 ) {
     /** Formatted the way send-report.mjs formats them: shortest round-trip decimal. */
     val latitudeText: String get() = latitude.toString()

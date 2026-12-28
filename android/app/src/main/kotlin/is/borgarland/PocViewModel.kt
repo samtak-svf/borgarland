@@ -132,6 +132,14 @@ data class PocUiState(
      */
     val saveToGallery: Boolean = true,
     /**
+     * Whether THIS report was meant for real (#183): the summary screen's
+     * toggle, default off. Per-report state, deliberately unlike
+     * `saveToGallery` — it is part of the report being filed, not device
+     * state, so it is never written to Settings and a new report starts
+     * from false again. It informs the operator only (decision 0017).
+     */
+    val realReport: Boolean = false,
+    /**
      * The toggle cannot lie: on API 26–28 the save needs WRITE_EXTERNAL_STORAGE,
      * and once that has been asked and refused the platform will not show the
      * dialog again — only app settings can undo it (#76's distinction, applied
@@ -902,6 +910,10 @@ class PocViewModel(application: Application) : AndroidViewModel(application) {
                 locationError = null,
                 currentReportIsQueued = false,
                 deliveryNote = null,
+                // A retake is a new report, so the previous one's intent
+                // must not stick to it (#183) — the same clearing
+                // currentReportId gets above.
+                realReport = false,
             )
         }
     }
@@ -939,6 +951,17 @@ class PocViewModel(application: Application) : AndroidViewModel(application) {
         val email = ContactDetails.normalise(s.email)
         runCatching { ContactDetails.write(getApplication(), email) }
         _state.update { it.copy(email = email, screen = Screen.Camera) }
+    }
+
+    /**
+     * The meant-for-real toggle (#183). State only: no telemetry (the event
+     * allowlist names no such field, and the choice is made on the summary
+     * screen whose screen-left event already exists) and no Settings write —
+     * unlike the gallery toggle beside it in shape, this one belongs to the
+     * report, not to the device.
+     */
+    fun onRealReportChange(real: Boolean) {
+        _state.update { it.copy(realReport = real) }
     }
 
     /**
@@ -1001,6 +1024,9 @@ class PocViewModel(application: Application) : AndroidViewModel(application) {
                 // claim is gone.
                 queuedCount = it.queuedCount,
                 sending = it.sending,
+                // realReport is deliberately NOT preserved (#183): this
+                // constructor call is the reset, and the toggle returns to
+                // its off default for the next report.
             )
         }
     }
@@ -1142,6 +1168,10 @@ class PocViewModel(application: Application) : AndroidViewModel(application) {
             reportId = currentReportId,
             session = Telemetry.shared.sessionId,
             accuracyM = locationAccuracyM,
+            // The report's own intent (#183), read from this report's toggle
+            // state. A queued report freezes it at enqueue time; the drain
+            // never reads this state.
+            intent = if (s.realReport) ReportIntent.REAL else ReportIntent.TEST,
         )
     }
 }

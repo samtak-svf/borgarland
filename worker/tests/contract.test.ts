@@ -28,6 +28,7 @@ const EXPECTED_FIELD_NAMES = [
   'accuracy',
   'description',
   'email',
+  'intent',
   'photo',
 ]
 // The field names the old app used; none of them may appear in the contract.
@@ -64,6 +65,11 @@ describe('the relay request contract', () => {
       expect(contractRaw).not.toContain(category.category)
       expect(contractRaw).not.toContain(category.summary)
     }
+  })
+
+  it('pins intent as the fixed optional enum it is (#183)', () => {
+    expect(contract.fields.intent.required).toBe(false)
+    expect(contract.fields.intent.enum).toEqual(['test', 'real'])
   })
 
   it('agrees with the city facts where it claims to', () => {

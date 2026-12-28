@@ -56,7 +56,7 @@ const rowResponse = await fetch(`${RELAY}/api/reports/${id}`)
 if (rowResponse.status === 404) die(`no report ${id} is stored on this relay`)
 const { report } = await rowResponse.json()
 console.log('\nthe report you would file:')
-for (const field of ['id', 'categorySlug', 'latitude', 'longitude', 'photoCount', 'photoBytes', 'createdAt', 'dryRun']) {
+for (const field of ['id', 'category', 'latitude', 'longitude', 'photoCount', 'photoBytes', 'createdAt', 'dryRun', 'intent']) {
   console.log(`  ${field.padEnd(13)} ${report[field]}`)
 }
 console.log(`  description   ${JSON.stringify(report.description)}`)

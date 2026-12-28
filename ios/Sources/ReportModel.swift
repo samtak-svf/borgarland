@@ -82,6 +82,12 @@ struct ReportUiState {
     /// (#179). Device state, default ON, kept in `Settings` — never part of
     /// a report, and the relay learns nothing about it.
     var saveToGallery: Bool = true
+    /// Whether THIS report was meant for real (#183): the summary screen's
+    /// toggle, default off. Per-report state, deliberately unlike
+    /// `saveToGallery` — it is part of the report being filed, not device
+    /// state, so it is never written to Settings and a new report starts
+    /// from false again. It informs the operator only (decision 0017).
+    var realReport: Bool = false
     /// The toggle cannot lie: if the add-only photo permission has been
     /// refused, saving can never happen and the screen says so instead of
     /// sitting on "saving" while nothing is saved (#76's distinction,
@@ -534,6 +540,9 @@ final class ReportModel: ObservableObject {
             state.needsLocationPermission = false
             state.locationDenied = false
             state.locationError = nil
+            // A retake is a new report, so the previous one's intent must
+            // not stick to it (#183).
+            state.realReport = false
         }
     }
 
@@ -627,6 +636,8 @@ final class ReportModel: ObservableObject {
         // the ábending that was just filed (#163).
         let email = state.email
         let emailValid = state.emailValid
+        // realReport is deliberately NOT carried over (#183): the fresh
+        // ReportUiState below defaults it back to false for the next report.
         state = ReportUiState(
             categories: categories,
             categoryDisplay: categoryDisplay,
@@ -838,6 +849,7 @@ final class ReportModel: ObservableObject {
             reportId: token,
             session: unidentified.session,
             accuracyM: unidentified.accuracyM,
+            intent: unidentified.intent,
         )
         update { state in state.sending = true }
         delivery = Task { [weak self] in
@@ -979,6 +991,14 @@ final class ReportModel: ObservableObject {
         state.galleryBlocked = galleryBlockedNow(state.saveToGallery)
     }
 
+    /// The meant-for-real toggle (#183). State only: no telemetry (the event
+    /// allowlist names no such field) and no Settings write — unlike the
+    /// gallery toggle below it in shape, this one belongs to the report,
+    /// not to the device.
+    func setRealReport(_ real: Bool) {
+        state.realReport = real
+    }
+
     func setSaveToGallery(_ save: Bool) {
         settings.setSaveToGallery(save)
         state.saveToGallery = save
@@ -1039,6 +1059,7 @@ final class ReportModel: ObservableObject {
             email: emailToSend(),
             session: Telemetry.shared.sessionID,
             accuracyM: fixAccuracyM,
+            intent: s.realReport ? .real : .test,
         )
     }
 }

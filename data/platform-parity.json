@@ -253,6 +253,15 @@
       }
     },
     {
+      "name": "report-intent-on-the-wire",
+      "intent": "parity",
+      "what": "Whether a report was meant for real travels with it as the optional `intent` part of data/relay-request.json (#183): the summary screen's toggle, default off, always sent explicitly by a new build (off is `test`, on is `real`), and read as `test` — not marked real — when the part is absent, which is every build already on a phone. It decides nothing (decision 0017): nothing gates, filters, orders or promotes on it, and it is never forwarded to the city; it is stored on the row so the operator can read it off the report they are judging.",
+      "detect": {
+        "android": { "paths": ["android/app/src/main/kotlin"], "pattern": "\"intent\"\\s*->\\s*payload\\.intent" },
+        "ios": { "paths": ["ios/BorgarlandCore/Sources"], "pattern": "payload\\.intent" }
+      }
+    },
+    {
       "name": "map-correction",
       "intent": "neither-yet",
       "reason": "#2 — AGENTS.md describes the map in the present tense as a correction surface. It does not exist on either platform.",
