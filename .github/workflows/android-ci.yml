@@ -148,25 +148,39 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
 
       # An x86_64 system image without KVM falls back to translation and the
-      # boot alone eats the job. The hosted image ships /dev/kvm but locked to
-      # root; this is the udev rule the emulator action's own README prescribes
-      # for GitHub-hosted Linux runners.
+      # boot alone eats the job. The hosted image ships /dev/kvm locked to
+      # root:kvm, and the emulator action decides hardware acceleration by
+      # testing whether the runner user can open it read-write. Measured on
+      # run 52387699521: the udev rule alone did not take effect on this image,
+      # the action read the device as unavailable, launched the emulator with
+      # `-accel off`, the emulator refused software emulation of an x86_64
+      # image, and the job burned its whole 600 s boot timeout polling a
+      # device that would never appear. The chmod is what makes the device
+      # actually openable; the rule stays as the documented shape of the fix,
+      # and `disable-linux-hw-accel: false` below stops the action from
+      # second-guessing it into the `-accel off` path — if KVM is truly absent
+      # the emulator now fails at launch in seconds, not after ten minutes.
       - name: Enable KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --action=change
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
 
-      # The two settings before the test run are the subject of the test, made
-      # deterministic:
+      # Deterministic IME conditions, the subject of the test:
       #
-      # - show_ime_with_hardware off: an emulator with a hardware keyboard
-      #   attached suppresses the software one, and the software keyboard is
-      #   the entire subject of these tests. Without this the field takes
-      #   focus and no IME window ever appears.
-      # - animation scales at zero: the IME inset animates in over a few
-      #   hundred milliseconds, and a geometry assertion read mid-animation
-      #   measures a keyboard that has not finished arriving.
+      # - No hardware keyboard. An emulator with a hardware keyboard attached
+      #   suppresses the software one, and the software keyboard is the entire
+      #   subject of these tests; without this the field takes focus and no IME
+      #   window ever appears. `enable-hw-keyboard: false` keeps it out of the
+      #   AVD config, and the settings lines belt-and-braces it at runtime.
+      # - No window animations. The IME inset animates in over a few hundred
+      #   milliseconds, and a geometry assertion read mid-animation measures a
+      #   keyboard that has not finished arriving. The action's
+      #   `disable-animations` default (true) zeroes the animation scales
+      #   right after boot, before the script runs.
       #
       # API 34 google_apis x86_64 is the newest level the hosted image boots
       # quickly with KVM; the layout code under test (WindowInsets IME
@@ -178,13 +192,12 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          disable-linux-hw-accel: false
+          enable-hw-keyboard: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
             adb shell settings put secure show_ime_with_hardware 0
             adb shell settings put global show_ime_with_hardware 0
-            adb shell settings put global window_animation_scale 0
-            adb shell settings put global transition_animation_scale 0
-            adb shell settings put global animator_duration_scale 0
             cd android && ./gradlew connectedDebugAndroidTest
 
       # Failure reports are in here, which is the whole point on a machine
