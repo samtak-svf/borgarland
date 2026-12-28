@@ -16,8 +16,8 @@ two sends are 34.9 seconds apart in that timeline and the airplane-mode failure
 is 8 min 52 s after the first of them, by `atMs`, which is the phone's own clock
 and the only one that measures what the person experienced.
 
-The queue is iOS-only and `data/platform-parity.json` records why; the id is on
-both. The id is 32 lowercase hex, generated per report by the app, and the relay
+The queue is on both platforms (#227 brought Android its counterpart) and
+`data/platform-parity.json` records it as parity; the id is on both. The id is 32 lowercase hex, generated per report by the app, and the relay
 stores it as the row's own primary key, so a repeat is answered with the row
 that already exists rather than becoming a second one. That makes a retry and a
 double press the same harmless thing, which neither side can otherwise tell

@@ -19,6 +19,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,6 +56,7 @@ fun SummaryScreen(
     payload: Payload,
     onStartOver: () -> Unit,
     onSend: () -> Unit,
+    onDiscardCurrent: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -183,6 +185,28 @@ fun SummaryScreen(
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 8.dp),
         )
+
+        // What is happening to this report when the relay has not answered
+        // (#227): it is waiting on the phone, it was discarded, its photograph
+        // is gone, or the queue had no room. The discard control lives here
+        // because leaving the screen must not be how a report is thrown away.
+        state.deliveryNote?.let { note ->
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer),
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(note, style = MaterialTheme.typography.bodyMedium)
+                    if (state.currentReportIsQueued) {
+                        OutlinedButton(
+                            onClick = onDiscardCurrent,
+                            modifier = Modifier.padding(top = 8.dp),
+                        ) { Text("Eyða ábendingunni") }
+                    }
+                }
+            }
+        }
 
         state.sendOutcome?.let { sent ->
             var rawShown by remember(sent) { mutableStateOf(false) }

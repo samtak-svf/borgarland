@@ -29,13 +29,18 @@ import `is`.borgarland.data.CategoryLabels
 import `is`.borgarland.data.CategoryLabelsFile
 import `is`.borgarland.data.FactsFile
 import `is`.borgarland.data.LocationPermission
+import `is`.borgarland.data.QueueFull
+import `is`.borgarland.data.RelayDisposition
 import `is`.borgarland.data.RelayOutcome
 import `is`.borgarland.data.RelayOutcomes
 import `is`.borgarland.data.RelayOutcomesFile
 import `is`.borgarland.data.RelayRequest
 import `is`.borgarland.data.RelayRequestFile
+import `is`.borgarland.data.ReportDrain
+import `is`.borgarland.data.ReportQueue
 import `is`.borgarland.exif.ExifGps
 import `is`.borgarland.location.DeviceFix
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -139,6 +144,23 @@ data class PocUiState(
     val outOfBounds: Boolean = false,
     val sending: Boolean = false,
     val sendOutcome: SendOutcome? = null,
+    /**
+     * What is happening to THIS report when the relay has not answered: it is
+     * waiting for a network, was discarded, or its photograph is gone. Separate
+     * from `sendOutcome`, which only exists once the relay has answered (#227).
+     */
+    val deliveryNote: String? = null,
+    /**
+     * How many reports are on the phone waiting to be sent, this one included.
+     * The camera screen shows it, because after starting over that is the only
+     * place a waiting report is visible at all (#227).
+     */
+    val queuedCount: Int = 0,
+    /**
+     * Whether the report THIS screen is about is still waiting. Drives the
+     * discard control on the summary screen (#227).
+     */
+    val currentReportIsQueued: Boolean = false,
     /**
      * A report this phone filed long enough ago to ask about (#57, decision
      * 0013). Null almost always: it is one question, once, about one report.
@@ -277,6 +299,68 @@ class PocViewModel(application: Application) : AndroidViewModel(application) {
     private var currentReportId: String? = null
 
     /**
+     * Reports that have not reached the relay yet, on disk (#227). Everything a
+     * person files goes in here BEFORE it is sent, so losing the network cannot
+     * lose the report (#227), as on iOS.
+     */
+    private val reportQueue: ReportQueue = ReportQueue.forContext(application)
+
+    /** The one delivery in flight, or null. One at a time, always. */
+    private var deliveryJob: Job? = null
+    private val deliveryLock = Any()
+
+    /**
+     * The drain, wired to this screen's telemetry and its follow-up record.
+     * The address it sends with is read from the phone at drain time
+     * (decision 0015), never off the queued record.
+     */
+    private val drain: ReportDrain = ReportDrain(
+        queue = reportQueue,
+        emailProvider = {
+            ContactDetails.read(getApplication<Application>())
+                ?.let { ContactDetails.normalise(it) }
+                ?.ifEmpty { null }
+        },
+        sender = { payload ->
+            val contract = relayRequest
+            if (contract == null) {
+                RelayClient.Result(ok = false, status = 0, body = "relay-request.json vantar")
+            } else {
+                RelayClient.send(payload, contract)
+            }
+        },
+        onSent = { report ->
+            runCatching {
+                FollowUps.record(
+                    getApplication<Application>(),
+                    report.id,
+                    report.categorySlug,
+                    System.currentTimeMillis(),
+                )
+            }
+        },
+        onAttemptStart = { _, _ -> Telemetry.shared.track(TelemetryEvent.SendStarted) },
+        onAttempt = { report, _, result, disposition, elapsedMs ->
+            trackSendResult(result, elapsedMs)
+            // A natural end point: the events around the report send go now.
+            Telemetry.shared.flush()
+            renderAttempt(result, disposition, report.id, queuedPath = true)
+        },
+        onMissingPhoto = { report ->
+            if (report.id == currentReportId) {
+                currentReportId = null
+                _state.update {
+                    it.copy(
+                        currentReportIsQueued = false,
+                        sendOutcome = null,
+                        deliveryNote = "Myndin fannst ekki lengur í símanum, svo ekki var hægt að senda ábendinguna. Taktu nýja mynd.",
+                    )
+                }
+            }
+        },
+    )
+
+    /**
      * Outlives the screen, unlike viewModelScope. Only the outcome delivery
      * uses it, and only because losing an answer to a Back press is the exact
      * failure #129 is about.
@@ -353,6 +437,10 @@ class PocViewModel(application: Application) : AndroidViewModel(application) {
         // from doing the thing it is for, which is filing a report.
         refreshFollowUp()
 
+        // Reports waiting from an earlier launch (#227), so the camera screen
+        // can say something is waiting before anyone presses anything.
+        refreshQueuedCount()
+
         // Anything the person answered that the relay never heard (#129).
         deliverOutcomes()
     }
@@ -417,6 +505,134 @@ class PocViewModel(application: Application) : AndroidViewModel(application) {
                         runCatching { FollowUps.markPosted(ctx, pending.id) }
                     }
                 }
+            }
+        }
+    }
+
+    /** How many reports are waiting, and whether the one on screen is among them. */
+    private fun refreshQueuedCount() {
+        val pending = runCatching { reportQueue.pending() }.getOrDefault(emptyList())
+        val current = currentReportId
+        _state.update {
+            it.copy(
+                queuedCount = pending.size,
+                currentReportIsQueued = current != null && pending.any { report -> report.id == current },
+            )
+        }
+    }
+
+    /**
+     * Sends what is waiting, oldest first (#227). Safe to call from anywhere
+     * and as often as anything likes — the send press, a resume, the camera's
+     * send-now button and the network-back callback: a delivery already in
+     * flight makes this a no-op, so two deliveries never run at once.
+     */
+    fun deliverQueued() {
+        if (relayRequest == null) return
+        synchronized(deliveryLock) {
+            if (deliveryJob?.isActive == true) return
+            if (runCatching { reportQueue.pending() }.getOrDefault(emptyList()).isEmpty()) {
+                _state.update { it.copy(sending = false) }
+                refreshQueuedCount()
+                return
+            }
+            _state.update { it.copy(sending = true) }
+            deliveryJob = viewModelScope.launch {
+                withContext(Dispatchers.IO) { drain.drain() }
+                _state.update { it.copy(sending = false) }
+                refreshQueuedCount()
+            }
+        }
+    }
+
+    /**
+     * Throws away the report the screen is about. The one deliberate way a
+     * report leaves the queue without ever reaching the relay, so it is
+     * spelled out in the interface rather than implied by leaving a screen.
+     */
+    fun discardCurrentReport() {
+        val id = currentReportId ?: return
+        runCatching { reportQueue.remove(id) }
+        currentReportId = null
+        _state.update {
+            it.copy(
+                currentReportIsQueued = false,
+                deliveryNote = "Ábendingunni var eytt úr símanum og hún verður ekki send.",
+            )
+        }
+        refreshQueuedCount()
+    }
+
+    /**
+     * Throws away everything waiting, including entries the listing cannot
+     * read (#227). Reached from the camera screen, where the count is the
+     * only thing visible.
+     */
+    fun discardAllQueued() {
+        runCatching { reportQueue.discardAll() }
+        currentReportId = null
+        _state.update { it.copy(currentReportIsQueued = false) }
+        refreshQueuedCount()
+    }
+
+    /** The telemetry around one attempt's answer, shared by both send paths. */
+    private fun trackSendResult(result: RelayClient.Result, elapsedMs: Int) {
+        if (result.status != 0) {
+            // The relay answered, whatever the status: the send completed.
+            Telemetry.shared.track(TelemetryEvent.SendResult(elapsedMs, result.status, result.ok))
+        } else {
+            val reason = result.failure?.let {
+                when (it) {
+                    RelayClient.Failure.CONNECTION -> TelemetryEvent.SendFailure.CONNECTION
+                    RelayClient.Failure.TIMEOUT -> TelemetryEvent.SendFailure.TIMEOUT
+                    RelayClient.Failure.ENCODING -> TelemetryEvent.SendFailure.ENCODING
+                    RelayClient.Failure.OTHER -> TelemetryEvent.SendFailure.OTHER
+                }
+            } ?: TelemetryEvent.SendFailure.OTHER
+            Telemetry.shared.track(TelemetryEvent.SendFailed(elapsedMs, reason))
+        }
+    }
+
+    /**
+     * Writes an attempt's outcome to the screen, but only for the report the
+     * screen is about. A queued report from an earlier walk finishing while
+     * someone is looking at a new one must not answer for it (#227).
+     */
+    private fun renderAttempt(
+        result: RelayClient.Result,
+        disposition: RelayDisposition,
+        attemptId: String,
+        queuedPath: Boolean,
+    ) {
+        if (attemptId != currentReportId) return
+        _state.update { state ->
+            when (disposition) {
+                RelayDisposition.SENT, RelayDisposition.REFUSED -> state.copy(
+                    currentReportIsQueued = false,
+                    deliveryNote = null,
+                    sendOutcome = SendOutcome(
+                        outcome = RelayOutcomes.sentence(result.status, result.body, relayOutcomes),
+                        raw = if (result.status == 0) {
+                            "${RelayClient.BASE_URL}: ${result.body}"
+                        } else {
+                            "HTTP ${result.status}\n${result.body}"
+                        },
+                        status = result.status,
+                        ok = result.ok,
+                    ),
+                )
+                RelayDisposition.WAITING -> state.copy(
+                    sendOutcome = null,
+                    // Only the queued path may promise that it waits. On the
+                    // fallback path the report was never written down, nothing
+                    // retries it, and saying otherwise is the assurance that
+                    // makes somebody leave the screen and lose it.
+                    deliveryNote = if (queuedPath) {
+                        "Ekki náðist samband við þjónustu Borgarlands. Ábendingin bíður í símanum og fer af stað um leið og netið kemur aftur."
+                    } else {
+                        "Ekki náðist samband við þjónustu Borgarlands, og ekki tókst að geyma ábendinguna í símanum. Hún bíður ekki, svo ekki loka appinu: reyndu að senda aftur."
+                    },
+                )
             }
         }
     }
@@ -684,6 +900,8 @@ class PocViewModel(application: Application) : AndroidViewModel(application) {
                 needsLocationPermission = false,
                 locationDenied = false,
                 locationError = null,
+                currentReportIsQueued = false,
+                deliveryNote = null,
             )
         }
     }
@@ -777,6 +995,12 @@ class PocViewModel(application: Application) : AndroidViewModel(application) {
                 // not to the ábending that was just filed (#163).
                 email = it.email,
                 emailValid = it.emailValid,
+                // What is waiting survives too, and starting over never touches
+                // the queue itself (#227): a delivery in flight carries on, and
+                // its result can no longer render here because the id it would
+                // claim is gone.
+                queuedCount = it.queuedCount,
+                sending = it.sending,
             )
         }
     }
@@ -786,78 +1010,112 @@ class PocViewModel(application: Application) : AndroidViewModel(application) {
      * relay decides whether anything reaches the city, and it is in dry run by
      * default. Decision 0002 put that decision on the server precisely so it
      * is one deploy away from being changed rather than an app release.
+     *
+     * Written down first, then sent (#227). The order is the whole point: the
+     * failure this guards against arrives AFTER the decision to send, so a
+     * report that exists only in memory at that moment is exactly the one
+     * that gets lost.
      */
     fun sendToRelay() {
         val payload = payload() ?: return
-        val contract = relayRequest
-        if (contract == null) {
+        if (relayRequest == null) {
             _state.update {
                 it.copy(
-                    sendOutcome = SendOutcome(
-                        outcome = RelayOutcome(
-                            "relay-request.json vantar eða er ólæsilegt í assets. Ekki er hægt að senda.",
-                        ),
-                        raw = "",
-                        status = 0,
-                        ok = false,
-                    ),
+                    deliveryNote =
+                        "relay-request.json vantar eða er ólæsilegt í assets. Ekki er hægt að senda.",
                 )
             }
             return
         }
-        _state.update { it.copy(sending = true, sendOutcome = null) }
-        Telemetry.shared.track(TelemetryEvent.SendStarted)
-        val startedAt = System.currentTimeMillis()
+        _state.update { it.copy(sending = true, sendOutcome = null, deliveryNote = null) }
+
+        // Already written down, so this press is a RETRY of that report rather
+        // than a second one (#227).
+        if (_state.value.currentReportIsQueued) {
+            deliverQueued()
+            return
+        }
+
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { RelayClient.send(payload, contract) }
-            val elapsedMs = max(0, (System.currentTimeMillis() - startedAt).toInt())
-            if (result.status != 0) {
-                // The relay answered, whatever the status: the send completed.
-                Telemetry.shared.track(TelemetryEvent.SendResult(elapsedMs, result.status, result.ok))
-            } else {
-                val reason = result.failure?.let {
-                    when (it) {
-                        RelayClient.Failure.CONNECTION -> TelemetryEvent.SendFailure.CONNECTION
-                        RelayClient.Failure.TIMEOUT -> TelemetryEvent.SendFailure.TIMEOUT
-                        RelayClient.Failure.ENCODING -> TelemetryEvent.SendFailure.ENCODING
-                        RelayClient.Failure.OTHER -> TelemetryEvent.SendFailure.OTHER
-                    }
-                } ?: TelemetryEvent.SendFailure.OTHER
-                Telemetry.shared.track(TelemetryEvent.SendFailed(elapsedMs, reason))
-            }
-            // The relay accepted it, so this is a report worth asking about
-            // later (#57). The id was generated on this phone, so remembering
-            // it needs nothing at all about the person who filed it.
-            val filedId = payload.reportId
-            if (result.ok && filedId != null) {
-                runCatching {
-                    FollowUps.record(
-                        getApplication<Application>(),
-                        filedId,
-                        payload.categorySlug,
-                        System.currentTimeMillis(),
+            val queued = try {
+                withContext(Dispatchers.IO) { reportQueue.enqueue(payload) }
+            } catch (e: QueueFull) {
+                // The queue is at its bound (decision 0011). Say so and do NOT
+                // send unqueued: a send that cannot be retried is how the
+                // report was lost in the first place.
+                _state.update {
+                    it.copy(
+                        sending = false,
+                        deliveryNote = "${e.reports} ábendingar bíða sendingar og fleiri komast ekki fyrir. Sendu þær sem bíða, eða eyddu einhverri, og reyndu svo aftur.",
                     )
                 }
+                refreshQueuedCount()
+                return@launch
+            } catch (e: Exception) {
+                // The report could not be written down — a full disk, or a
+                // directory we cannot reach. Sending it anyway is worse than a
+                // queue and better than refusing, and it is exactly the
+                // behaviour the app had before the queue existed (#227).
+                sendUnqueued(payload)
+                return@launch
             }
-            // A natural end point: the events around the report send go now.
-            Telemetry.shared.flush()
-            _state.update {
-                it.copy(
-                    sending = false,
-                    sendOutcome = SendOutcome(
-                        // The sentence the screen leads with, in the person's
-                        // language. The relay's own body stays in `raw` and is
-                        // still reachable, one control away (#77).
-                        outcome = RelayOutcomes.sentence(result.status, result.body, relayOutcomes),
-                        raw = if (result.status == 0) {
-                            "${RelayClient.BASE_URL}: ${result.body}"
-                        } else {
-                            "HTTP ${result.status}\n${result.body}"
-                        },
-                        status = result.status,
-                        ok = result.ok,
-                    ),
-                )
+            currentReportId = queued.id
+            _state.update { it.copy(currentReportIsQueued = true) }
+            refreshQueuedCount()
+            deliverQueued()
+        }
+    }
+
+    /**
+     * The old send path, still the only one when the report could not be
+     * written down at all. The report keeps its own id — it was generated for
+     * this report and minted here only when the summary never gave it one —
+     * so the one path taken on a failing disk is still deduplicable (#88).
+     */
+    private fun sendUnqueued(unidentified: Payload) {
+        val contract = relayRequest ?: run {
+            _state.update { it.copy(sending = false) }
+            return
+        }
+        val token = unidentified.reportId ?: newReportId().also { currentReportId = it }
+        val payload = if (unidentified.reportId == null) {
+            unidentified.copy(reportId = token)
+        } else {
+            unidentified
+        }
+        synchronized(deliveryLock) {
+            if (deliveryJob?.isActive == true) {
+                _state.update {
+                    it.copy(
+                        sending = false,
+                        deliveryNote = "Önnur ábending er í sendingu. Reyndu aftur eftir augnablik.",
+                    )
+                }
+                return
+            }
+            _state.update { it.copy(sending = true) }
+            deliveryJob = viewModelScope.launch {
+                Telemetry.shared.track(TelemetryEvent.SendStarted)
+                val startedAt = System.currentTimeMillis()
+                val result = withContext(Dispatchers.IO) { RelayClient.send(payload, contract) }
+                val elapsedMs = max(0, (System.currentTimeMillis() - startedAt).toInt())
+                trackSendResult(result, elapsedMs)
+                // A natural end point: the events around the report send go now.
+                Telemetry.shared.flush()
+                val disposition = RelayDisposition.of(result.status, result.ok)
+                if (disposition == RelayDisposition.SENT) {
+                    runCatching {
+                        FollowUps.record(
+                            getApplication<Application>(),
+                            token,
+                            payload.categorySlug,
+                            System.currentTimeMillis(),
+                        )
+                    }
+                }
+                renderAttempt(result, disposition, token, queuedPath = false)
+                _state.update { it.copy(sending = false) }
+                refreshQueuedCount()
             }
         }
     }

@@ -70,12 +70,13 @@ What replaced "no network at all" is narrower and still checkable:
    version of this note said it did. The deployed relay is https, so the policy
    keeps doing its job: cleartext reaches the development machine and nothing
    else.
-4. **`ACCESS_NETWORK_STATE` is still stripped** with `tools:node="remove"`,
-   because nothing here reads connectivity.
+4. **`ACCESS_NETWORK_STATE` is declared** (#227), for MainActivity's network
+   callback: the network coming back is the offline queue's second retry
+   trigger, and registering the callback needs the permission.
 
 Verified on the built artifact rather than the source: `aapt dump permissions`
-on the APK lists `CAMERA`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` and
-`INTERNET`, and no `ACCESS_NETWORK_STATE`.
+on the APK lists `CAMERA`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`,
+`INTERNET` and `ACCESS_NETWORK_STATE`.
 
 `ACCESS_COARSE_LOCATION` is there on purpose and was added late, after Android
 lint refused the build over it. Since Android 12 the permission dialog for a
