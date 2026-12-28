@@ -63,7 +63,13 @@ CREATE TABLE IF NOT EXISTS reports (
   -- (#186, migration 0006): the same 32-hex per-launch session the events
   -- envelope carries, so a report and the events around it stop being joined
   -- by hand-transcription. Null for a build that predates the field.
-  session        TEXT
+  session        TEXT,
+  -- Whether the person filing meant this report for real (#183, migration
+  -- 0008): `test` unless an explicit intent=real part said otherwise, so a
+  -- row written before the column existed — and a report from a build that
+  -- sends no such part — reads as "not marked real". Informs the operator
+  -- only (decision 0017); never forwarded to the city.
+  intent         TEXT NOT NULL DEFAULT 'test' CHECK (intent IN ('test', 'real'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_reports_created_at ON reports(created_at);

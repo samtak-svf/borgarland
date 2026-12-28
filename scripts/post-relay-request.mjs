@@ -32,6 +32,9 @@ const VALUES = {
   // the loop below refuses to build a request without it — exactly as the app
   // does. The app reads this from the phone; here it is a stand-in.
   email: 'prufa@example.is',
+  // Whether this filing was meant for real (#183). A new build always sends
+  // it explicitly; this script stands in for one, at the test value.
+  intent: 'test',
 }
 
 function photoBytes() {

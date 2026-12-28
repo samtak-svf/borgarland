@@ -21,12 +21,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
@@ -57,6 +59,7 @@ fun SummaryScreen(
     onStartOver: () -> Unit,
     onSend: () -> Unit,
     onDiscardCurrent: () -> Unit,
+    onRealReportChange: (Boolean) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -111,6 +114,7 @@ fun SummaryScreen(
         FieldRow("accuracy", payload.accuracyM?.let { "±$it m" } ?: "—")
         FieldRow("description", payload.description)
         FieldRow("email", payload.email ?: "—")
+        FieldRow("intent", payload.intent.wire)
 
         Text(
             "photo",
@@ -159,6 +163,28 @@ fun SummaryScreen(
         // the only live control (#148). Which answers are terminal is
         // data/relay-outcomes.json's call, not this screen's.
         val refusedForGood = state.sendOutcome?.outcome?.retryable == false
+
+        // Whether this ábending was meant for real (#183) — the label only,
+        // no caption, and nothing here promises the city: the toggle records
+        // intent for the operator and decides nothing (decision 0017).
+        // Disabled in exactly the states the send button is, plus once the
+        // report is queued, whose intent was frozen at enqueue time.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+        ) {
+            Text(
+                "Þetta er alvöru ábending",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = state.realReport,
+                onCheckedChange = onRealReportChange,
+                enabled = !state.sending && !alreadySent && !refusedForGood && !state.currentReportIsQueued,
+            )
+        }
+
         Button(
             onClick = onSend,
             enabled = !state.sending && !alreadySent && !refusedForGood,

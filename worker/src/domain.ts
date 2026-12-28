@@ -49,6 +49,17 @@ export type Rejection = 'validation' | 'route' | 'error'
 
 export type Outcome = 'fixed' | 'not-fixed'
 
+/**
+ * Whether the person filing meant this report for real (#183). A fixed enum,
+ * never free text, so it cannot become a second description channel. It
+ * informs the operator only and decides nothing (decision 0017): nothing
+ * gates, filters, orders or promotes on it, and it is never forwarded to
+ * the city.
+ */
+export type ReportIntent = 'test' | 'real'
+
+export const REPORT_INTENTS: readonly ReportIntent[] = ['test', 'real']
+
 export interface ReportRecord {
   id: string
   category: string
@@ -82,6 +93,12 @@ export interface ReportRecord {
   accuracyM: number | null
   /** Which launch of the app filed this, joining the report to its telemetry walk (#186). Null for a row written before the column existed. */
   session: string | null
+  /**
+   * Whether this report was meant for real (#183). Binary: absent or
+   * pre-migration reads as `test` ("not marked real"); `real` only from an
+   * explicit `intent=real` part. Informs the operator only (decision 0017).
+   */
+  intent: ReportIntent
   /**
    * Test-only captured content (#184): the description before the crew block
    * was composed onto it and the address the request carried, kept as sent.
@@ -172,6 +189,27 @@ export function readAccuracy(value: unknown): number | null {
     throw new HttpError(400, 'invalid-accuracy', { reason: 'not a usable integer', got: v })
   }
   return n
+}
+
+/**
+ * Whether the person filing meant this report for real (#183), or `test`
+ * when they did not say. Optional on the wire, because builds already on
+ * phones send no such part and a relay that required one would refuse every
+ * report from them — so absent, null and empty all read as `test` ("not
+ * marked real"), and `real` comes only from an explicit part. Anything
+ * outside the fixed enum is refused rather than coerced: this value is read
+ * by a person deciding whether to file, and a guessed meaning is worse than
+ * no meaning. Nothing gates on it (decision 0017).
+ */
+export function readIntent(value: unknown): ReportIntent {
+  if (value === undefined || value === null) return 'test'
+  if (typeof value !== 'string') {
+    throw new HttpError(400, 'invalid-intent', { reason: 'test or real' })
+  }
+  const v = value.trim()
+  if (v === '') return 'test'
+  if (v === 'test' || v === 'real') return v
+  throw new HttpError(400, 'invalid-intent', { reason: 'test or real', got: v })
 }
 
 export function readDescription(value: unknown, maxLength: number): string {

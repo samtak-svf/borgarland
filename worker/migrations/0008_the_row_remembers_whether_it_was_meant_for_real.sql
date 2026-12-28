@@ -1,0 +1,20 @@
+-- Whether a report was meant for real, on the row it belongs to (#183).
+--
+-- The summary screen's toggle ("Þetta er alvöru ábending") defaults off, and
+-- new builds always send the choice explicitly. This column is how the
+-- operator deciding which stored report to file (decision 0017) can read
+-- that choice off the row instead of remembering a chat message.
+--
+-- Binary and NOT NULL with a `test` default: absent or pre-migration reads
+-- as `test`, "not marked real", and `real` comes only from an explicit part.
+-- Every existing row keeps its meaning under the default.
+--
+-- Informs only (decision 0017): nothing gates, filters, orders or promotes
+-- on this column, and it is never forwarded to the city — the adapter's
+-- payload builder does not read it. A fixed enum, not free text, so it
+-- cannot become a second description channel.
+--
+-- Apply this BEFORE deploying a Worker that sends or reads the column, and
+-- deploy that Worker before shipping a build that sends the part
+-- (data/relay-request.json is optional only because old builds send none).
+ALTER TABLE reports ADD COLUMN intent TEXT NOT NULL DEFAULT 'test' CHECK (intent IN ('test', 'real'));

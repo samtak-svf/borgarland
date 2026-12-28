@@ -31,7 +31,7 @@ class RelayRequestTest {
         // written in. The check script (scripts/check-relay-contract.mjs)
         // asserts the same set on the Worker side.
         assertEquals(
-            listOf("reportId", "session", "category", "latitude", "longitude", "accuracy", "description", "email", "photo"),
+            listOf("reportId", "session", "category", "latitude", "longitude", "accuracy", "description", "email", "intent", "photo"),
             contract.fields.keys.toList(),
         )
         assertEquals("/api/reports", contract.endpoint.path)
@@ -51,6 +51,9 @@ class RelayRequestTest {
         // round: every build already on a phone sends no accuracy part, so a
         // relay or an app that required one would refuse those reports (#223).
         assertFalse(contract.fields.getValue("accuracy").required)
+        // Optional because builds already on phones send none; the relay maps
+        // an absent part to test (#183, decision 0017).
+        assertFalse(contract.fields.getValue("intent").required)
         assertFalse(contract.fields.getValue("photo").required)
     }
 
@@ -74,7 +77,7 @@ class RelayRequestTest {
         // is a convention rather than a requirement — which is exactly why the
         // two apps have to agree on it.
         val names = Regex("""name="([^"]+)""").findAll(body).map { it.groupValues[1] }.toList()
-        assertEquals(listOf("category", "latitude", "longitude", "accuracy", "description", "email"), names)
+        assertEquals(listOf("category", "latitude", "longitude", "accuracy", "description", "email", "intent"), names)
         assertTrue(body.contains("name=\"accuracy\"\r\n\r\n100\r\n"))
     }
 
@@ -139,9 +142,10 @@ class RelayRequestTest {
             )
         }
 
-        // The five required text parts plus the photo, in contract order.
+        // The five required text parts, the intent, plus the photo, in
+        // contract order.
         assertEquals(
-            listOf("category", "latitude", "longitude", "description", "email", "photo"),
+            listOf("category", "latitude", "longitude", "description", "email", "intent", "photo"),
             parts.map { it.name },
         )
         assertEquals("ruslafotur", parts[0].value)
@@ -149,8 +153,10 @@ class RelayRequestTest {
         assertEquals("-21.93279823", parts[2].value)
         assertEquals("Full ruslafata við stíginn", parts[3].value)
         assertEquals("nafn@example.is", parts[4].value)
-        assertEquals("mynd.jpg", parts[5].filename)
-        assertEquals("image/jpeg", parts[5].contentType)
+        // A default payload carries the explicit test value, never no part.
+        assertEquals("test", parts[5].value)
+        assertEquals("mynd.jpg", parts[6].filename)
+        assertEquals("image/jpeg", parts[6].contentType)
 
         // The city's vocabulary never reaches the wire: not as a part name,
         // not as a value.
@@ -192,6 +198,39 @@ class RelayRequestTest {
         assertThrows(IllegalStateException::class.java) {
             RelayClient.buildBody(payload, contract, "----b")
         }
+    }
+
+    @Test
+    fun aRealIntentIsWrittenAtItsContractPosition() {
+        val contract = RelayRequest.parse(contractText)
+        val payload = Payload(
+            categorySlug = "ruslafotur",
+            latitude = 64.14658919,
+            longitude = -21.93279823,
+            description = "lýsing",
+            photos = emptyList(),
+            email = "nafn@example.is",
+            intent = ReportIntent.REAL,
+        )
+
+        val body = RelayClient.buildBody(payload, contract, "----b").toString(Charsets.UTF_8)
+
+        assertTrue(body.contains("name=\"intent\"\r\n\r\nreal\r\n"))
+        val names = Regex("""name="([^"]+)""").findAll(body).map { it.groupValues[1] }.toList()
+        assertEquals(listOf("category", "latitude", "longitude", "description", "email", "intent"), names)
+    }
+
+    @Test
+    fun aDefaultPayloadStillSendsTheExplicitTestIntent() {
+        val contract = RelayRequest.parse(contractText)
+        val payload = Payload("ruslafotur", 64.14658919, -21.93279823, "lýsing", emptyList(), email = "nafn@example.is")
+
+        val body = RelayClient.buildBody(payload, contract, "----b").toString(Charsets.UTF_8)
+
+        // Present, not omitted: a new build always sends intent explicitly,
+        // and only the relay's absent-means-test reading serves old builds.
+        assertTrue(body.contains("name=\"intent\"\r\n\r\ntest\r\n"))
+        assertEquals(ReportIntent.TEST, payload.intent)
     }
 
     @Test
