@@ -27,6 +27,7 @@ public struct RelayRequestFile: Decodable, Equatable {
     public let accuracy: FieldSpec
     public let description: FieldSpec
     public let email: FieldSpec
+    public let intent: FieldSpec
     public let photo: FieldSpec
 
     public init(
@@ -38,6 +39,7 @@ public struct RelayRequestFile: Decodable, Equatable {
         accuracy: FieldSpec,
         description: FieldSpec,
         email: FieldSpec,
+        intent: FieldSpec,
         photo: FieldSpec,
         reportId: FieldSpec
     ) {
@@ -50,6 +52,7 @@ public struct RelayRequestFile: Decodable, Equatable {
         self.accuracy = accuracy
         self.description = description
         self.email = email
+        self.intent = intent
         self.photo = photo
     }
 
@@ -62,7 +65,7 @@ public struct RelayRequestFile: Decodable, Equatable {
     /// synthesized: a synthesized one would look for them at the top level and
     /// fail on the canonical contract.
     private enum FieldKeys: String, CodingKey {
-        case reportId, session, category, latitude, longitude, accuracy, description, email, photo
+        case reportId, session, category, latitude, longitude, accuracy, description, email, intent, photo
     }
 
     public init(from decoder: Decoder) throws {
@@ -77,6 +80,7 @@ public struct RelayRequestFile: Decodable, Equatable {
         accuracy = try fields.decode(FieldSpec.self, forKey: .accuracy)
         description = try fields.decode(FieldSpec.self, forKey: .description)
         email = try fields.decode(FieldSpec.self, forKey: .email)
+        intent = try fields.decode(FieldSpec.self, forKey: .intent)
         photo = try fields.decode(FieldSpec.self, forKey: .photo)
     }
 
@@ -91,6 +95,7 @@ public struct RelayRequestFile: Decodable, Equatable {
             ("accuracy", accuracy),
             ("description", description),
             ("email", email),
+            ("intent", intent),
             ("photo", photo),
         ]
     }

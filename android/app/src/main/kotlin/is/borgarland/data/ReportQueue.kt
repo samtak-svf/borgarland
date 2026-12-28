@@ -3,6 +3,7 @@ package `is`.borgarland.data
 import android.content.Context
 import `is`.borgarland.Payload
 import `is`.borgarland.Photo
+import `is`.borgarland.ReportIntent
 import java.io.File
 import java.io.IOException
 import org.json.JSONArray
@@ -31,6 +32,14 @@ data class QueuedReport(
     val queuedAtEpochMs: Long,
     val attempts: Int,
     val photos: List<QueuedPhotoRef>,
+    /**
+     * Whether this report was meant for real (#183), copied from the payload
+     * at enqueue time and frozen: the intent belongs to the report, unlike
+     * the address, which belongs to the device and is read at send time.
+     * Defaults to TEST so a record written before the key existed — read
+     * back through [readRecord]'s absent-key default — is "not marked real".
+     */
+    val intent: ReportIntent = ReportIntent.TEST,
 ) {
     /** What this report costs on the phone, near enough: the photographs are all of it. */
     val bytes: Long get() = photos.sumOf { it.bytes.toLong() }
@@ -154,6 +163,7 @@ class ReportQueue(
                     queuedAtEpochMs = queuedAtMs,
                     attempts = 0,
                     photos = refs,
+                    intent = payload.intent,
                 )
                 writeRecord(report)
                 report
@@ -246,6 +256,7 @@ class ReportQueue(
             reportId = report.id,
             session = report.session,
             accuracyM = report.accuracyM,
+            intent = report.intent,
         )
     }
 
@@ -302,6 +313,14 @@ class ReportQueue(
             queuedAtEpochMs = o.optLong("queuedAtEpochMs"),
             attempts = o.optInt("attempts", 0),
             photos = photos,
+            // Absent or garbage reads as TEST, never a throw (#183): a
+            // record written before the key existed is a report that simply
+            // was not marked real, and an unrecognised value is the same.
+            intent = if (o.optString("intent") == ReportIntent.REAL.wire) {
+                ReportIntent.REAL
+            } else {
+                ReportIntent.TEST
+            },
         )
     }
 
@@ -314,6 +333,9 @@ class ReportQueue(
             .put("longitude", report.longitude)
         report.accuracyM?.let { o.put("accuracyM", it) }
         o.put("description", report.description)
+            // Always written (#183), explicit either way — the mirror of the
+            // wire rule, so a queued report's intent is never left to guess.
+            .put("intent", report.intent.wire)
             .put("queuedAtEpochMs", report.queuedAtEpochMs)
             .put("attempts", report.attempts)
         val arr = JSONArray()

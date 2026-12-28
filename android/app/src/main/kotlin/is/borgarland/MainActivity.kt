@@ -166,6 +166,7 @@ class MainActivity : ComponentActivity() {
                                         onStartOver = viewModel::startOver,
                                         onSend = viewModel::sendToRelay,
                                         onDiscardCurrent = viewModel::discardCurrentReport,
+                                        onRealReportChange = viewModel::onRealReportChange,
                                     )
                                 }
                             }

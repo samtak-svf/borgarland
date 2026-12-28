@@ -40,6 +40,7 @@ class ReportQueueTest {
         photoBytes: ByteArray = ByteArray(4096) { it.toByte() },
         session: String? = "s".repeat(32),
         accuracyM: Int? = 25,
+        intent: ReportIntent = ReportIntent.TEST,
     ): Payload = Payload(
         categorySlug = "ruslafotur",
         latitude = 64.1466,
@@ -50,6 +51,7 @@ class ReportQueueTest {
         reportId = id,
         session = session,
         accuracyM = accuracyM,
+        intent = intent,
     )
 
     @Test
@@ -174,7 +176,7 @@ class ReportQueueTest {
         assertEquals(
             setOf(
                 "id", "session", "categorySlug", "latitude", "longitude", "accuracyM",
-                "description", "queuedAtEpochMs", "attempts", "photos",
+                "description", "intent", "queuedAtEpochMs", "attempts", "photos",
             ),
             keys,
         )
@@ -221,6 +223,58 @@ class ReportQueueTest {
         assertNull(pending.accuracyM)
         assertEquals(0, pending.attempts)
         assertEquals(0, pending.photos.single().bytes)
+    }
+
+    @Test
+    fun `a real intent is frozen at enqueue and round-trips through a fresh instance`() {
+        val root = root()
+        val queue = ReportQueue(root)
+        val queued = queue.enqueue(
+            payload(id = "a".repeat(32), intent = ReportIntent.REAL),
+            queuedAtMs = 1,
+        )
+        assertEquals(ReportIntent.REAL, queued.intent)
+
+        // A fresh instance reads the persisted record back; the payload it
+        // builds for the drain carries the frozen intent, not the toggle's.
+        val reread = ReportQueue(root).pending().single()
+        assertEquals(ReportIntent.REAL, reread.intent)
+        assertEquals(ReportIntent.REAL, ReportQueue(root).payloadFor(reread, null).intent)
+    }
+
+    @Test
+    fun `a record with no intent key, or a garbage one, decodes as test and still drains`() {
+        val root = root()
+        val dir = File(root, "a".repeat(32)).apply { mkdirs() }
+        File(dir, "photo-0").writeBytes(ByteArray(12) { 3 })
+
+        fun recordWith(intentValue: String?) {
+            val photoRef = JSONObject()
+                .put("file", "photo-0")
+                .put("name", "mynd.jpg")
+                .put("mime", "image/jpeg")
+                .put("rotationDegrees", 0)
+            val record = JSONObject()
+                .put("id", "a".repeat(32))
+                .put("categorySlug", "ruslafotur")
+                .put("latitude", 64.14)
+                .put("longitude", -21.94)
+                .put("description", "eldra eintak")
+                .put("queuedAtEpochMs", 99)
+                .put("photos", org.json.JSONArray().put(photoRef))
+            intentValue?.let { record.put("intent", it) }
+            File(dir, "report.json").writeText(record.toString())
+        }
+
+        // No key at all: a record written before #183 existed.
+        recordWith(null)
+        val pending = ReportQueue(root).pending().single()
+        assertEquals(ReportIntent.TEST, pending.intent)
+        assertEquals(ReportIntent.TEST, ReportQueue(root).payloadFor(pending, null).intent)
+
+        // Garbage: never a throw, never silently real either.
+        recordWith("yes")
+        assertEquals(ReportIntent.TEST, ReportQueue(root).pending().single().intent)
     }
 
     @Test

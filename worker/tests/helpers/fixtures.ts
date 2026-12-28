@@ -240,6 +240,7 @@ export function reportForm(overrides: Record<string, string> = {}): FormData {
     latitude: REYKJAVIK_POINT.latitude,
     longitude: REYKJAVIK_POINT.longitude,
     description: 'Full ruslafata við stíginn',
+    intent: 'test',
     photo: new File([JPEG_BYTES], 'bin.jpg', { type: 'image/jpeg' }),
   }
   for (const name of Object.keys(RELAY_FIELDS)) {

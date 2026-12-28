@@ -18,7 +18,7 @@ final class RelayRequestTest: XCTestCase {
         // the documented one so a reorder is a deliberate, reviewed change.
         XCTAssertEqual(
             contract.fieldsInContractOrder.map { $0.name },
-            ["reportId", "session", "category", "latitude", "longitude", "accuracy", "description", "email", "photo"]
+            ["reportId", "session", "category", "latitude", "longitude", "accuracy", "description", "email", "intent", "photo"]
         )
         XCTAssertEqual(contract.endpoint.path, "/api/reports")
         XCTAssertEqual(contract.endpoint.method, "POST")
@@ -37,6 +37,9 @@ final class RelayRequestTest: XCTestCase {
         // round: every build already on a phone sends no accuracy part, so a
         // relay or an app that required one would refuse those reports (#223).
         XCTAssertFalse(contract.accuracy.required)
+        // Optional because builds already on phones send none; the relay maps
+        // an absent part to test (#183, decision 0017).
+        XCTAssertFalse(contract.intent.required)
         XCTAssertFalse(contract.photo.required)
     }
 
@@ -63,7 +66,7 @@ final class RelayRequestTest: XCTestCase {
         XCTAssertTrue(text.contains("name=\"accuracy\"\r\n\r\n100\r\n"), text)
 
         let names = text.components(separatedBy: "name=\"").dropFirst().compactMap { $0.components(separatedBy: "\"").first }
-        XCTAssertEqual(names, ["category", "latitude", "longitude", "accuracy", "description", "email"])
+        XCTAssertEqual(names, ["category", "latitude", "longitude", "accuracy", "description", "email", "intent"])
     }
 
     func testAnAccuracyTheAppDoesNotHaveIsOmittedRatherThanZero() throws {
@@ -128,6 +131,9 @@ final class RelayRequestTest: XCTestCase {
             + "--\(boundary)\r\n"
             + "Content-Disposition: form-data; name=\"email\"\r\n\r\n"
             + "nafn@example.is\r\n"
+            + "--\(boundary)\r\n"
+            + "Content-Disposition: form-data; name=\"intent\"\r\n\r\n"
+            + "test\r\n"
             + "--\(boundary)\r\n"
             + "Content-Disposition: form-data; name=\"photo\"; filename=\"mynd.jpg\"\r\n"
             + "Content-Type: image/jpeg\r\n\r\n"
@@ -254,6 +260,51 @@ final class RelayRequestTest: XCTestCase {
         )
         let text = try XCTUnwrap(String(data: body, encoding: .utf8))
         XCTAssertFalse(text.contains("session"), "an optional part with no value is not written at all")
+    }
+
+    /// #183. A new build always sends intent explicitly: a default payload
+    /// carries `test` as a present part, a real one carries `real`, each at
+    /// the contract position after email and before photo.
+    func testIntentIsWrittenAtItsContractPositionForBothValues() throws {
+        let contract = try RelayRequest.parse(ContractSource.dataFile("relay-request.json"))
+
+        for (intent, wire) in [(ReportIntent.test, "test"), (ReportIntent.real, "real")] {
+            let body = try MultipartBodyBuilder.buildBody(
+                payload: Payload(
+                    categorySlug: "ruslafotur",
+                    latitude: 64.14658919,
+                    longitude: -21.93279823,
+                    description: "lýsing",
+                    photos: [],
+                    email: "nafn@example.is",
+                    intent: intent
+                ),
+                contract: contract,
+                boundary: "----b"
+            )
+            let text = try XCTUnwrap(String(data: body, encoding: .utf8))
+            XCTAssertTrue(text.contains("name=\"intent\"\r\n\r\n\(wire)\r\n"), text)
+            let emailAt = try XCTUnwrap(text.range(of: "name=\"email\""))
+            let intentAt = try XCTUnwrap(text.range(of: "name=\"intent\""))
+            XCTAssertTrue(emailAt.lowerBound < intentAt.lowerBound, "intent follows email in the contract")
+        }
+
+        // And the default, with no intent argument at all, is the explicit
+        // test part — present, never omitted.
+        let defaulted = try MultipartBodyBuilder.buildBody(
+            payload: Payload(
+                categorySlug: "ruslafotur",
+                latitude: 64.14658919,
+                longitude: -21.93279823,
+                description: "lýsing",
+                photos: [],
+                email: "nafn@example.is"
+            ),
+            contract: contract,
+            boundary: "----b"
+        )
+        let text = try XCTUnwrap(String(data: defaulted, encoding: .utf8))
+        XCTAssertTrue(text.contains("name=\"intent\"\r\n\r\ntest\r\n"), text)
     }
 
     func testAReportWithNoAddressCannotBeBuilt() throws {

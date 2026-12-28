@@ -30,14 +30,16 @@ final class ReportQueueTest: XCTestCase {
     private func payload(
         slug: String = "ruslafotur",
         description: String = "Full ruslafata",
-        photo: Data? = Data([0xFF, 0xD8, 0xFF, 0x01, 0x02])
+        photo: Data? = Data([0xFF, 0xD8, 0xFF, 0x01, 0x02]),
+        intent: ReportIntent = .test
     ) -> Payload {
         Payload(
             categorySlug: slug,
             latitude: 64.1466,
             longitude: -21.9426,
             description: description,
-            photos: photo.map { [Photo(bytes: $0, name: "mynd.jpg", mime: "image/jpeg", rotationDegrees: 90)] } ?? []
+            photos: photo.map { [Photo(bytes: $0, name: "mynd.jpg", mime: "image/jpeg", rotationDegrees: 90)] } ?? [],
+            intent: intent
         )
     }
 
@@ -84,6 +86,47 @@ final class ReportQueueTest: XCTestCase {
         let restored = try ReportQueue(root: root).payload(for: reread, email: "nafn@example.is")
         XCTAssertEqual(restored.reportId, queued.id)
         XCTAssertEqual(restored.reportId, "a1b2c3d4e5f60718293a4b5c6d7e8f90")
+    }
+
+    /// #183. The intent is frozen onto the record at enqueue time and comes
+    /// back through a fresh instance — through the persisted JSON, not the
+    /// variable still in hand — onto the payload the drain sends.
+    func testARealIntentRoundTripsThroughThePersistedRecord() throws {
+        let queue = makeQueue(ids: ["realone"])
+        let queued = try queue.enqueue(payload(intent: .real))
+        XCTAssertEqual(queued.intent, .real)
+
+        let reread = try XCTUnwrap(ReportQueue(root: root).pending().first)
+        XCTAssertEqual(reread.intent, .real)
+        let restored = try ReportQueue(root: root).payload(for: reread, email: "nafn@example.is")
+        XCTAssertEqual(restored.intent, .real)
+    }
+
+    /// #183. A record written before the intent key existed must still
+    /// decode — as `.test`, "not marked real" — rather than vanish from
+    /// `pending()` untold. A garbage value is the same, never a throw and
+    /// never silently real.
+    func testARecordWrittenBeforeIntentExistedDecodesAsTest() throws {
+        let queue = makeQueue(ids: ["older2"])
+        try queue.enqueue(payload(intent: .real))
+
+        let record = root.appendingPathComponent("older2", isDirectory: true)
+            .appendingPathComponent("report.json")
+        var json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: try Data(contentsOf: record)) as? [String: Any]
+        )
+
+        json.removeValue(forKey: "intent")
+        try JSONSerialization.data(withJSONObject: json).write(to: record)
+        let noKey = ReportQueue(root: root).pending()
+        XCTAssertEqual(noKey.count, 1, "the report must not vanish because the format grew")
+        XCTAssertEqual(noKey.first?.intent, .test)
+        let restored = try ReportQueue(root: root).payload(for: try XCTUnwrap(noKey.first), email: nil)
+        XCTAssertEqual(restored.intent, .test)
+
+        json["intent"] = "yes"
+        try JSONSerialization.data(withJSONObject: json).write(to: record)
+        XCTAssertEqual(ReportQueue(root: root).pending().first?.intent, .test)
     }
 
     /// The bytes field was added to a PERSISTED format. A required key is a

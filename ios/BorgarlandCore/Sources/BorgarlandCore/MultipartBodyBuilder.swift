@@ -85,6 +85,10 @@ public enum MultipartBodyBuilder {
         // contract, so a nil here is refused by the loop above rather than
         // quietly dropping the one channel the reporter has back.
         case "email": return payload.email
+        // Whether this report was meant for real (#183). Always written:
+        // the payload's intent is non-optional, so a new build sends the
+        // explicit value either way and the relay never has to guess.
+        case "intent": return payload.intent.rawValue
         case "photo": return nil // handled as parts above
         default: return nil // a role we do not know cannot be filled
         }

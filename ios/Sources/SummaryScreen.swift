@@ -61,6 +61,7 @@ struct SummaryScreen: View {
                 FieldRow(label: "accuracy", value: payload.accuracyM.map { "±\($0) m" } ?? "—")
                 FieldRow(label: "description", value: payload.description)
                 FieldRow(label: "email", value: payload.email ?? "—")
+                FieldRow(label: "intent", value: payload.intent.rawValue)
 
                 Text("photo")
                     .font(.subheadline)
@@ -109,6 +110,20 @@ struct SummaryScreen: View {
                 // answers are terminal is data/relay-outcomes.json's call, not
                 // this screen's.
                 let refusedForGood = state.sendOutcome?.outcome?.isRetryable == false
+
+                // Whether this ábending was meant for real (#183) — the label
+                // only, no caption, and nothing here promises the city: the
+                // toggle records intent for the operator and decides nothing
+                // (decision 0017). Disabled in exactly the states the send
+                // button is, plus once the report is queued, whose intent
+                // was frozen at enqueue time.
+                Toggle("Þetta er alvöru ábending", isOn: Binding(
+                    get: { state.realReport },
+                    set: { model.setRealReport($0) }
+                ))
+                .padding(.top, 16)
+                .disabled(state.sending || alreadySent || refusedForGood || state.currentReportIsQueued)
+
                 Button {
                     model.sendToRelay()
                 } label: {

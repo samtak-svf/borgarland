@@ -22,6 +22,14 @@ public struct Photo {
     public var sizeBytes: Int { bytes.count }
 }
 
+/// Whether this report was meant for real (#183): the summary screen's
+/// toggle, on the wire as a fixed enum and never free text. It informs the
+/// operator only: nothing on either side gates on it (decision 0017).
+public enum ReportIntent: String {
+    case test = "test"
+    case real = "real"
+}
+
 public struct Payload {
     /// Which report this IS, so sending it twice cannot file it twice (#88).
     /// The relay stores it as the row's own id and answers a repeat with the
@@ -61,6 +69,12 @@ public struct Payload {
     /// the part. Nothing on either side gates on it.
     public let accuracyM: Int?
 
+    /// Whether this report was meant for real (#183). Always sent by a new
+    /// build, explicit either way; frozen onto a queued report at enqueue
+    /// time, because the intent belongs to the report, not to whatever the
+    /// toggle says when the phone finally sends it.
+    public let intent: ReportIntent
+
     public init(
         categorySlug: String,
         latitude: Double,
@@ -70,11 +84,13 @@ public struct Payload {
         email: String? = nil,
         reportId: String? = nil,
         session: String? = nil,
-        accuracyM: Int? = nil
+        accuracyM: Int? = nil,
+        intent: ReportIntent = .test
     ) {
         self.reportId = reportId
         self.session = session
         self.accuracyM = accuracyM
+        self.intent = intent
         self.categorySlug = categorySlug
         self.latitude = latitude
         self.longitude = longitude

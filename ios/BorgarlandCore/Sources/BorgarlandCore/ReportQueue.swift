@@ -90,6 +90,81 @@ public struct QueuedReport: Equatable, Codable {
 
     public let photos: [PhotoRef]
 
+    /// Whether this report was meant for real (#183), copied from the payload
+    /// at enqueue time and frozen: the intent belongs to the report, unlike
+    /// the address, which belongs to the device and is read at send time.
+    public let intent: ReportIntent
+
+    public init(
+        id: String,
+        session: String?,
+        categorySlug: String,
+        latitude: Double,
+        longitude: Double,
+        accuracyM: Int?,
+        description: String,
+        queuedAtEpochMs: Int,
+        attempts: Int,
+        photos: [PhotoRef],
+        intent: ReportIntent
+    ) {
+        self.id = id
+        self.session = session
+        self.categorySlug = categorySlug
+        self.latitude = latitude
+        self.longitude = longitude
+        self.accuracyM = accuracyM
+        self.description = description
+        self.queuedAtEpochMs = queuedAtEpochMs
+        self.attempts = attempts
+        self.photos = photos
+        self.intent = intent
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, session, categorySlug, latitude, longitude, accuracyM, description
+        case queuedAtEpochMs, attempts, photos, intent
+    }
+
+    /// Custom rather than synthesized, for `intent` alone (#183): this is a
+    /// PERSISTED format, and a synthesized Decodable would read a missing
+    /// `intent` key as a failure — the record then fails to decode,
+    /// `pending()` skips it, and a report filed by an older build disappears
+    /// untold. Read leniently instead: the string "real" is real, and
+    /// anything else — absent, null, garbage — is `.test`, "not marked
+    /// real", never a throw. Encoding always writes the key, explicit
+    /// either way, mirroring the wire.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        session = try values.decodeIfPresent(String.self, forKey: .session)
+        categorySlug = try values.decode(String.self, forKey: .categorySlug)
+        latitude = try values.decode(Double.self, forKey: .latitude)
+        longitude = try values.decode(Double.self, forKey: .longitude)
+        accuracyM = try values.decodeIfPresent(Int.self, forKey: .accuracyM)
+        description = try values.decode(String.self, forKey: .description)
+        queuedAtEpochMs = try values.decode(Int.self, forKey: .queuedAtEpochMs)
+        attempts = try values.decode(Int.self, forKey: .attempts)
+        photos = try values.decode([PhotoRef].self, forKey: .photos)
+        let intentRaw: String? = (try? values.decodeIfPresent(String.self, forKey: .intent)) ?? nil
+        intent = intentRaw == "real" ? .real : .test
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(session, forKey: .session)
+        try container.encode(categorySlug, forKey: .categorySlug)
+        try container.encode(latitude, forKey: .latitude)
+        try container.encode(longitude, forKey: .longitude)
+        try container.encodeIfPresent(accuracyM, forKey: .accuracyM)
+        try container.encode(description, forKey: .description)
+        try container.encode(queuedAtEpochMs, forKey: .queuedAtEpochMs)
+        try container.encode(attempts, forKey: .attempts)
+        try container.encode(photos, forKey: .photos)
+        try container.encode(intent.rawValue, forKey: .intent)
+    }
+
     public var queuedAt: Date {
         Date(timeIntervalSince1970: Double(queuedAtEpochMs) / 1000)
     }
@@ -281,7 +356,8 @@ public final class ReportQueue {
             description: payload.description,
             queuedAtEpochMs: Int((date.timeIntervalSince1970 * 1000).rounded()),
             attempts: 0,
-            photos: refs
+            photos: refs,
+            intent: payload.intent
         )
         try writeRecord(report)
         wrote = true
@@ -371,7 +447,8 @@ public final class ReportQueue {
             // second row, which is the whole thing the id exists to prevent.
             reportId: report.id,
             session: report.session,
-            accuracyM: report.accuracyM
+            accuracyM: report.accuracyM,
+            intent: report.intent
         )
     }
 

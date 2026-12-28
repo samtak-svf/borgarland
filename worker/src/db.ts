@@ -2,7 +2,7 @@
 // is defined in migrations/0001_init.sql; the vocabulary here is ours (see
 // domain.ts) — the city's field names never reach this layer.
 
-import type { Outcome, Rejection, ReportRecord } from './domain'
+import type { Outcome, Rejection, ReportIntent, ReportRecord } from './domain'
 import type { ValidatedBatch } from './events'
 
 interface ReportRow {
@@ -27,6 +27,8 @@ interface ReportRow {
   jurisdiction_km: number | null
   accuracy_m: number | null
   session: string | null
+  // Absent on a row written before migration 0008 (#183); reads as `test`.
+  intent?: string | null
   // Present only in the test environment's schema (migrations-test/), #184.
   description_typed?: string | null
   reporter_address?: string | null
@@ -35,7 +37,7 @@ interface ReportRow {
 const COLUMN_NAMES = [
   'id', 'category_slug', 'latitude', 'longitude', 'description', 'photo_count', 'photo_bytes',
   'dry_run', 'created_at', 'sent_at', 'city_status', 'city_reference', 'rejection', 'outcome',
-  'outcome_at', 'app_version', 'photo_mimes', 'city_payload', 'jurisdiction_km', 'accuracy_m', 'session',
+  'outcome_at', 'app_version', 'photo_mimes', 'city_payload', 'jurisdiction_km', 'accuracy_m', 'session', 'intent',
 ] as const
 
 const COLUMNS = COLUMN_NAMES.join(', ')
@@ -66,6 +68,8 @@ export interface NewReport {
   accuracyM?: number | null
   /** Which launch of the app filed this, joining the report to its telemetry walk (#186). */
   session?: string | null
+  /** Whether this report was meant for real (#183). Informs the operator only (decision 0017). */
+  intent: ReportIntent
   /**
    * Test-only captured content (#184). Present (even as null) only when the
    * test capture gate is on; production never passes these, so its INSERT does
@@ -99,6 +103,7 @@ export async function insertReport(db: D1Database, report: NewReport): Promise<R
     report.jurisdictionKm ?? null,
     report.accuracyM ?? null,
     report.session ?? null,
+    report.intent,
   ]
   if (report.descriptionTyped !== undefined || report.reporterAddress !== undefined) {
     columns.push('description_typed', 'reporter_address')
@@ -131,6 +136,7 @@ export async function insertReport(db: D1Database, report: NewReport): Promise<R
     jurisdictionKm: report.jurisdictionKm ?? null,
     accuracyM: report.accuracyM ?? null,
     session: report.session ?? null,
+    intent: report.intent,
     descriptionTyped: report.descriptionTyped ?? null,
     reporterAddress: report.reporterAddress ?? null,
   }
@@ -197,6 +203,9 @@ function mapRow(row: ReportRow): ReportRecord {
     jurisdictionKm: row.jurisdiction_km,
     accuracyM: row.accuracy_m,
     session: row.session,
+    // Binary (#183): `real` only from an explicit real part; an absent or
+    // pre-migration row is "not marked real", which reads as `test`.
+    intent: row.intent === 'real' ? 'real' : 'test',
     descriptionTyped: row.description_typed ?? null,
     reporterAddress: row.reporter_address ?? null,
   }
@@ -305,7 +314,7 @@ export async function reserveLiveReport(db: D1Database, report: NewReport): Prom
     const result = await db
       .prepare(
         `INSERT INTO reports (${COLUMNS})
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          WHERE NOT EXISTS (SELECT 1 FROM reports WHERE dry_run = 0)`,
       )
       .bind(
@@ -330,6 +339,7 @@ export async function reserveLiveReport(db: D1Database, report: NewReport): Prom
         null, // jurisdiction_km
         null, // accuracy_m: a live reservation has no received request to read it from (#223)
         null, // session: a live reservation has no received request to read it from (#186)
+        'test', // intent: NOT NULL, so never null — a live reservation was not filed with an intent part (#183)
       )
       .run()
     changes = Number(result.meta?.changes ?? 0)
