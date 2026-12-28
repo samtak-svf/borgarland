@@ -120,6 +120,27 @@ public final class Telemetry {
     /// design, so nothing would ever say so.
     public var send: ((Data, BatchReceipt) -> Void)?
 
+    /// Called with each event's contract name as it is recorded (#225).
+    ///
+    /// This is where a debug build's self-capture hangs, and it is a hook on
+    /// the channel rather than a call beside every `track` because the
+    /// moments worth photographing are exactly the events: photo captured,
+    /// location resolved, category chosen, screen left, relay answered.
+    /// Reusing them means the image set and the timeline are the same walk
+    /// by construction, instead of two lists that can disagree. The Android
+    /// original (#164) hangs its capturer here for the same reason.
+    ///
+    /// The name is the contract's enum value, never anything a person typed,
+    /// so an implementer cannot put a description or a coordinate into a
+    /// filename. It is invoked after the event is safely buffered and
+    /// outside the lock, so a capture must never be able to lose the event
+    /// it was photographed beside; which events are worth an image is the
+    /// capturer's decision, not this hook's.
+    ///
+    /// The hook itself is inert in a release build: nothing is attached,
+    /// because the capturer does not exist there to attach.
+    public var onTrack: ((String) -> Void)?
+
     /// Flush when the buffer reaches this many events.
     public var flushThreshold = 20
 
@@ -195,6 +216,12 @@ public final class Telemetry {
         buffer.append(BufferedEvent(event: event, atMs: atMs))
         shouldFlush = buffer.count >= flushThreshold
         lock.unlock()
+        // After the event is safely buffered, outside the lock: a capture
+        // must never be able to lose the event it was photographed beside,
+        // and nothing here is allowed to throw into the caller (#225). A
+        // capture that fails leaves a missing image, which is visible in
+        // the numbering — the same posture as this channel itself.
+        onTrack?(event.name)
         if shouldFlush { flush() }
     }
 

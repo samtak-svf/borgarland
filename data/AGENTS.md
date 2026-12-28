@@ -36,8 +36,12 @@ and index every one of them, because an unindexed image is worse than a missing
 one: it looks like evidence and says nothing. The directory is named after the
 telemetry session, so the images and the events join without hand-transcription;
 that numbering also makes a *missing* image visible, which is how the first walk
-showed that its very first event had no window to copy yet. **iOS does not have
-this**, and #225 is why: decision 0019 lets one platform lead.
+showed that its very first event had no window to copy yet. **iOS now writes the
+same layout** (#225): a debug build renders its own SwiftUI window at the same
+five steps into `walk-captures/<session id>/` under Application Support, with
+the capturer compiled only under `#if DEBUG`. Pulling the iOS images off a
+handset is still the manual half of the step above — no pull command here is
+measured yet, and the first iOS walk is what establishes it.
 
 **3. Cross-check the two records against each other, and say which pairs you
 checked.** The photo's byte count on the summary screen against

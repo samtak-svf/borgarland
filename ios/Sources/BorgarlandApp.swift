@@ -27,6 +27,30 @@ struct BorgarlandApp: App {
     /// and its data should not sit on another organisation's infrastructure (#37).
     init() {
         FirebaseApp.configure()
+
+        // #225: in a debug build the walk photographs itself, one image per
+        // telemetry moment, into Application Support/walk-captures/<session
+        // id>/, mirroring Android #164.
+        //
+        // This is the only place a capture is wired, and it sits inside
+        // `#if DEBUG` — the capturer and its snapshot half do not exist in a
+        // release build at all, so there is nothing to enable. `WalkCaptureTest`
+        // asserts both facts over this source rather than trusting this
+        // comment.
+        //
+        // The window is looked up at capture time, so wiring here in `init`
+        // is safe before any window exists; a capture attempted before the
+        // first layout finds no window and leaves a gap in the numbering,
+        // which is what makes that visible rather than silent. The
+        // app-opened event belongs to `ReportModel` startup, which is not
+        // ordered after this wiring — so a walk's images begin at the first
+        // event after startup, exactly as on Android, where app-opened was
+        // emitted from
+        // `Application.onCreate` before the window existed.
+        #if DEBUG
+        let walkCapture = WalkCapture.fromWindow()
+        Telemetry.shared.onTrack = walkCapture.record
+        #endif
     }
 
     var body: some Scene {
