@@ -92,21 +92,27 @@ class DetailsScreenImeTest {
         // Netfang, which this test never needs.
         val descriptionField = composeRule.onAllNodes(hasSetTextAction(), useUnmergedTree = true)[0]
         descriptionField.performScrollTo()
-        descriptionField.performClick()
-        composeRule.waitForIdle()
-        // Poll the inset itself rather than waitUntil's condition, so a
-        // keyboard that never appears fails with that sentence attached
-        // instead of a bare timeout. Measured on run 52389815066: the wait
-        // timed out at 20 s because the emulator's hardware keyboard
-        // suppressed the software one entirely.
-        val deadlineNanos = System.nanoTime() + 20_000L * 1_000_000
-        while (imeBottomPx() == 0 && System.nanoTime() < deadlineNanos) {
-            Thread.sleep(100)
+        // Tap, then poll the inset itself rather than waitUntil's condition, so
+        // a keyboard that never appears fails with that sentence attached
+        // instead of a bare timeout. The tap retries: measured on runs
+        // 52389815066 and 52391551507, a single tap right after boot can take
+        // focus while the IME service is not yet ready to show, and the
+        // keyboard simply never comes — a person taps again, so the test does
+        // too, up to four times, six seconds of polling between taps.
+        var taps = 0
+        while (imeBottomPx() == 0 && taps < 4) {
+            descriptionField.performClick()
+            composeRule.waitForIdle()
+            taps++
+            val deadlineNanos = System.nanoTime() + 6_000L * 1_000_000
+            while (imeBottomPx() == 0 && System.nanoTime() < deadlineNanos) {
+                Thread.sleep(100)
+            }
         }
         composeRule.waitForIdle()
         assertTrue(
             "the software keyboard never appeared: the IME bottom inset stayed " +
-                "0 px for 20 s after focusing the description field (a hardware " +
+                "0 px through $taps taps on the description field (a hardware " +
                 "keyboard attached to the emulator suppresses the software one)",
             imeBottomPx() > 0,
         )
