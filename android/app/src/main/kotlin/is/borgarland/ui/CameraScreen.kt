@@ -90,6 +90,8 @@ fun CameraScreen(
     onLocationPermissionRechecked: (Boolean) -> Unit,
     onRequestDeviceFix: () -> Unit,
     onRequestStoragePermission: () -> Unit,
+    onDeliverQueued: () -> Unit,
+    onDiscardAllQueued: () -> Unit,
 ) {
     val context = LocalContext.current
     var cameraPermissionGranted by remember { mutableStateOf(hasPermission(context, Manifest.permission.CAMERA)) }
@@ -187,6 +189,31 @@ fun CameraScreen(
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.padding(16.dp),
         )
+        // Reports waiting to be sent (#227). This is the only place a queued
+        // report is visible once someone has started over, so it carries both
+        // controls: try now, or throw it away. Only readable pending reports
+        // are counted — there is no surface here for anything else.
+        if (state.queuedCount > 0) {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                ),
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(waitingLine(state.queuedCount), style = MaterialTheme.typography.bodyMedium)
+                    Row(modifier = Modifier.padding(top = 8.dp)) {
+                        Button(onClick = onDeliverQueued, enabled = !state.sending) {
+                            Text("Senda núna")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(onClick = onDiscardAllQueued) {
+                            Text(discardLabel(state.queuedCount))
+                        }
+                    }
+                }
+            }
+        }
         state.photoError?.let {
             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
         }
@@ -216,6 +243,23 @@ fun CameraScreen(
         }
     }
 }
+
+/**
+ * Icelandic takes the singular for any count ending in 1 except 11, so 21
+ * reports is "21 ábending bíður" and 11 is "11 ábendingar bíða" — the iOS
+ * camera screen's rule, word for word (#227).
+ */
+private fun isSingular(count: Int): Boolean = count % 10 == 1 && count % 100 != 11
+
+private fun waitingLine(count: Int): String =
+    if (isSingular(count)) {
+        "$count ábending bíður sendingar."
+    } else {
+        "$count ábendingar bíða sendingar."
+    }
+
+private fun discardLabel(count: Int): String =
+    if (isSingular(count)) "Eyða ábendingunni" else "Eyða þeim öllum"
 
 @Composable
 private fun ColumnScope.CapturedPhoto(

@@ -9,11 +9,12 @@
          Decision 0002 says the apps never post to the city directly; this
          permission exists to talk to our own relay and nothing else. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- CameraX pulls androidx.media3, whose manifest declares this. Nothing
-         here reads connectivity, so it stays stripped. -->
-    <uses-permission
-        android:name="android.permission.ACCESS_NETWORK_STATE"
-        tools:node="remove" />
+    <!-- Read by MainActivity's network callback (#227): the offline queue's
+         second retry trigger is the network coming back, and that callback
+         needs this permission to be registered at all. It reads connectivity
+         events only; no report data rides on it. CameraX pulls
+         androidx.media3, whose manifest also declares this. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <uses-permission android:name="android.permission.CAMERA" />
 

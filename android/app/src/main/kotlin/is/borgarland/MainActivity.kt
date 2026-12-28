@@ -1,6 +1,10 @@
 package `is`.borgarland
 
 import android.Manifest
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import `is`.borgarland.ui.BorgarlandPocTheme
@@ -33,6 +38,10 @@ import `is`.borgarland.ui.SummaryScreen
 import `is`.borgarland.net.Telemetry
 
 class MainActivity : ComponentActivity() {
+
+    /** The network-back trigger for the offline queue (#227); null while unregistered. */
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -48,6 +57,9 @@ class MainActivity : ComponentActivity() {
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
                     viewModel.refreshFollowUp()
                     viewModel.deliverOutcomes()
+                    // A report filed out of coverage goes out when the app
+                    // comes back to the foreground (#227).
+                    viewModel.deliverQueued()
                 }
 
                 // enableEdgeToEdge() draws under the status and navigation
@@ -130,6 +142,8 @@ class MainActivity : ComponentActivity() {
                                 onRequestStoragePermission = {
                                     storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                                 },
+                                onDeliverQueued = viewModel::deliverQueued,
+                                onDiscardAllQueued = viewModel::discardAllQueued,
                             )
 
                             Screen.Details -> DetailsScreen(
@@ -151,6 +165,7 @@ class MainActivity : ComponentActivity() {
                                         payload = payload,
                                         onStartOver = viewModel::startOver,
                                         onSend = viewModel::sendToRelay,
+                                        onDiscardCurrent = viewModel::discardCurrentReport,
                                     )
                                 }
                             }
@@ -176,7 +191,39 @@ class MainActivity : ComponentActivity() {
             WalkCapture.fromActivity(this, enabled = BuildConfig.DEBUG)::record
     }
 
+    /**
+     * The second retry trigger for the offline queue (#227): the network
+     * coming back while the app is in the foreground. Registered here rather
+     * than in the composition so it is unregistered with the lifecycle, in
+     * [onStop], instead of living for the process.
+     */
+    override fun onStart() {
+        super.onStart()
+        if (networkCallback != null) return
+        val model = ViewModelProvider(this)[PocViewModel::class.java]
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                model.deliverQueued()
+            }
+        }
+        networkCallback = callback
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        runCatching {
+            getSystemService(ConnectivityManager::class.java)
+                ?.registerNetworkCallback(request, callback)
+        }
+    }
+
     override fun onStop() {
+        networkCallback?.let { callback ->
+            runCatching {
+                getSystemService(ConnectivityManager::class.java)
+                    ?.unregisterNetworkCallback(callback)
+            }
+        }
+        networkCallback = null
         super.onStop()
         // One of the telemetry channel's natural flush points: the buffer
         // goes out when the app leaves the foreground, so a session that ends
