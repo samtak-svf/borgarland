@@ -94,8 +94,23 @@ class DetailsScreenImeTest {
         val descriptionField = composeRule.onAllNodes(hasSetTextAction(), useUnmergedTree = true)[0]
         descriptionField.performScrollTo()
         descriptionField.performClick()
-        composeRule.waitUntil(timeoutMillis = 20_000) { imeBottomPx() > 0 }
         composeRule.waitForIdle()
+        // Poll the inset itself rather than waitUntil's condition, so a
+        // keyboard that never appears fails with that sentence attached
+        // instead of a bare timeout. Measured on run 52389815066: the wait
+        // timed out at 20 s because the emulator's hardware keyboard
+        // suppressed the software one entirely.
+        val deadlineNanos = System.nanoTime() + 20_000L * 1_000_000
+        while (imeBottomPx() == 0 && System.nanoTime() < deadlineNanos) {
+            Thread.sleep(100)
+        }
+        composeRule.waitForIdle()
+        assertTrue(
+            "the software keyboard never appeared: the IME bottom inset stayed " +
+                "0 px for 20 s after focusing the description field (a hardware " +
+                "keyboard attached to the emulator suppresses the software one)",
+            imeBottomPx() > 0,
+        )
 
         // Scroll Áfram as far as the scroll range reaches. Semantics'
         // performScrollTo stops there — it cannot scroll past the end of the

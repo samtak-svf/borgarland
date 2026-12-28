@@ -174,8 +174,10 @@ jobs:
       # - No hardware keyboard. An emulator with a hardware keyboard attached
       #   suppresses the software one, and the software keyboard is the entire
       #   subject of these tests; without this the field takes focus and no IME
-      #   window ever appears. `enable-hw-keyboard: false` keeps it out of the
-      #   AVD config, and the settings lines belt-and-braces it at runtime.
+      #   window ever appears. `enable-hw-keyboard: false` plus forcing
+      #   hw.keyboard=no in the generated config (the pixel_6 profile enables
+      #   one by default) removes it structurally, and the settings line
+      #   belt-and-braces it at runtime.
       # - No window animations. The IME inset animates in over a few hundred
       #   milliseconds, and a geometry assertion read mid-animation measures a
       #   keyboard that has not finished arriving. The action's
@@ -195,9 +197,16 @@ jobs:
           disable-linux-hw-accel: false
           enable-hw-keyboard: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # The pixel_6 profile's generated config enables a hardware keyboard,
+          # and a hardware keyboard attached to the emulator suppresses the
+          # software one — the field takes focus, no IME window appears, and
+          # the test's wait for a nonzero IME inset times out (measured on run
+          # 52389815066). Force hw.keyboard=no in the generated config before
+          # launch; the grep line leaves the applied value in the job log.
+          pre-emulator-launch-script: |
+            CFG="$HOME/.android/avd/test.avd/config.ini"; if grep -q '^hw.keyboard=' "$CFG"; then sed -i 's/^hw.keyboard=.*/hw.keyboard=no/' "$CFG"; else echo 'hw.keyboard=no' >> "$CFG"; fi; grep '^hw.keyboard=' "$CFG"
           script: |
-            adb shell settings put secure show_ime_with_hardware 0
-            adb shell settings put global show_ime_with_hardware 0
+            adb shell settings put secure show_ime_with_hard_keyboard 0
             cd android && ./gradlew connectedDebugAndroidTest
 
       # Failure reports are in here, which is the whole point on a machine
