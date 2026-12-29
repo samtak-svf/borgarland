@@ -26,9 +26,11 @@
 //   android/app/build.gradle.kts  copied into assets by the copy* tasks
 //   ios-ci.yml's bundle check     names the four and byte-compares them
 //
-// Three copies, each true in its own place. The `paths:` filter is a fourth,
-// and it is the one that can be wrong without anything failing. This reads all
-// four and reports the disagreement.
+// Three copies, each true in its own place. The trigger `paths:` filter was a
+// fourth, and it is the one that can be wrong without anything failing; for
+// iOS that copy is now the `changes` job's IOS_PATHS list in ios-ci.yml
+// (#278), which this reads instead of a trigger filter. This reads all of
+// them and reports the disagreement.
 //
 // It fails on the gap in one direction only: a bundled file the filter does not
 // name. The other direction — a filter entry that is not bundled — costs a
@@ -50,6 +52,12 @@ const APPS = [
   {
     name: 'iOS',
     workflow: '.github/workflows/ios-ci.yml',
+    // #278: ios-ci.yml runs on every pull request (branch protection
+    // requires its `uitest` context there) and gates its macOS jobs in the
+    // `changes` job instead of filtering at the trigger. The list that
+    // decides whether the suite runs is that job's IOS_PATHS env block, and
+    // that is the list held to the bundle here.
+    neededPathsBlock: 'IOS_PATHS',
     source: 'ios/project.yml',
     // `- path: ../data/reykjavik-form.json`, under buildPhase: resources.
     pattern: /^\s*-\s*path:\s*\.\.\/data\/(\S+)\s*$/gm,
@@ -124,6 +132,28 @@ function triggerPaths(rel) {
   return lists
 }
 
+/**
+ * The `IOS_PATHS: |` block in a workflow's `changes` job, read line by line
+ * like the trigger lists below. Fails loudly when absent: a checker that
+ * silently examined nothing would pass, which is the one result it must
+ * never produce.
+ */
+function neededPaths(rel, blockName) {
+  const lines = read(rel).split('\n')
+  const start = lines.findIndex((line) => new RegExp(`^\\s*${blockName}:\\s*\\|\\s*$`).test(line))
+  if (start === -1) throw new Error(`${rel}: no '${blockName}: |' block to read — this check is now examining nothing`)
+  const indent = indentOf(lines[start])
+  const paths = []
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i]
+    if (line.trim() === '') continue
+    if (indentOf(line) <= indent) break
+    paths.push(line.trim())
+  }
+  if (paths.length === 0) throw new Error(`${rel}: '${blockName}: |' block is empty — this check is now examining nothing`)
+  return paths
+}
+
 /** `**` crosses a separator, `*` does not — the two characters GitHub documents. */
 function covers(pattern, path) {
   const source = pattern
@@ -150,7 +180,9 @@ const bundledByName = new Map()
 for (const app of APPS) {
   const files = bundled(app)
   bundledByName.set(app.name, files)
-  const lists = triggerPaths(app.workflow)
+  const lists = app.neededPathsBlock
+    ? [{ event: 'jobs.changes', paths: neededPaths(app.workflow, app.neededPathsBlock) }]
+    : triggerPaths(app.workflow)
 
   for (const { event, paths } of lists) {
     const missing = files.filter((file) => !paths.some((pattern) => covers(pattern, file)))
@@ -194,7 +226,7 @@ if (problems.length > 0) {
   console.error('')
   for (const problem of problems) console.error(`✗ ${problem}`)
   console.error('')
-  console.error('A data file an app bundles has to be in that workflow\'s `paths:` filter, or the')
+  console.error('A data file an app bundles has to be in that workflow\'s path list (trigger `paths:` or IOS_PATHS), or the')
   console.error('workflow stops running on the change it exists to check (#194).')
   process.exit(1)
 }
