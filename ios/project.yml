@@ -102,8 +102,20 @@ settings:
     # MARKETING_VERSION moves to 0.1.2 with it, and so does versionName in
     # android/app/build.gradle.kts, because Android 0.1.2 carries the same
     # field.
-    MARKETING_VERSION: "0.1.2"
-    CURRENT_PROJECT_VERSION: 9
+    #
+    # 10: the first build that says whether a report was meant for real. The
+    # summary screen's toggle (#183) is off by default and new builds send
+    # `intent` either way; the relay stores the choice on the row (#275,
+    # deployed as 84238749 after migration 0008), so the operator deciding
+    # which stored report to file reads it off the row. The toggle decides
+    # nothing by itself: filing still goes through promotion, and never
+    # through the app.
+    #
+    # MARKETING_VERSION moves to 0.1.3 with it, and so does versionName in
+    # android/app/build.gradle.kts, because Android 0.1.3 carries the same
+    # field.
+    MARKETING_VERSION: "0.1.3"
+    CURRENT_PROJECT_VERSION: 10
   configs:
     # Explicit rather than left to XcodeGen's preset, because RelayClient
     # selects the relay host on `#if DEBUG` (#29). Getting this wrong is
