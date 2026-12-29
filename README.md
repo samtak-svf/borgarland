@@ -204,3 +204,5 @@ a real report as an automated test.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+Throwaway proof change for #278 (closed unmerged).
