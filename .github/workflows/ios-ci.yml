@@ -9,28 +9,52 @@
 # macos-latest minutes are free because this repository is public.
 name: ios-ci
 
-# The filter names the four data files this app bundles rather than `data/**`
-# (#194): a change to data/field-tests.json is a walk transcript no app reads,
-# and under `data/**` it rebuilt this app and ran a simulator suite that could
-# say nothing about it. scripts/check-app-path-filters.mjs holds the list to
-# ios/project.yml, because a stale filter fails silently — the workflow simply
-# stops running on the change it exists to catch.
+# Branch protection requires the `uitest` context on every pull request
+# (#278), so this workflow runs on every pull request and decides in its
+# `changes` job whether the iOS suite is needed, instead of filtering at the
+# trigger: a `paths:` filter meant a docs-, worker- or Android-only pull
+# request never started this workflow and never reported the required
+# context at all. The attach job at the end is named `uitest` and always
+# reports: success when the suite was not needed, and the suite's own
+# result (build and simulator) when it was.
+#
+# The needed-paths list below names the four data files this app bundles
+# rather than `data/**` (#194): a change to data/field-tests.json is a walk
+# transcript no app reads, and under `data/**` it rebuilt this app and ran a
+# simulator suite that could say nothing about it.
+# scripts/check-app-path-filters.mjs holds the list (now in the `changes`
+# job's IOS_PATHS, not a trigger filter) to ios/project.yml, because a stale
+# list fails silently — the suite simply stops running on the change it
+# exists to catch.
+#
+# Detection semantics (#278): a diff touching only this workflow file does
+# NOT need the simulator suite — the suite tests the app, and the `changes`
+# and attach jobs still run and are exercised by such a diff. The workflow
+# file is therefore deliberately absent from IOS_PATHS.
 on:
   # Called by ios-release.yml so the tests run on the exact commit being
-  # released, whatever the path filters say. In a called run github.event_name is
-  # the CALLER's (push of a tag, or dispatch), so the concurrency block below
-  # never cancels it, and the caller has no concurrency group of its own to
+  # released, whatever the changed paths say: `force_ios` defaults to true
+  # for a called run. In a called run github.event_name is the CALLER's
+  # (push of a tag, or dispatch), so the concurrency block below never
+  # cancels it, and the caller has no concurrency group of its own to
   # collide with.
   workflow_call:
+    inputs:
+      force_ios:
+        description: 'Run the iOS build and simulator suite (a called run always does)'
+        required: false
+        default: true
+        type: boolean
+  # No `paths:` filter: the required `uitest` context must report on every
+  # pull request (#278). The `changes` job below gates the macOS jobs.
   pull_request:
-    paths:
-      - 'ios/**'
-      - 'data/reykjavik-form.json'
-      - 'data/relay-request.json'
-      - 'data/category-labels.json'
-      - 'data/relay-outcomes.json'
-      - '.github/workflows/ios-ci.yml'
   workflow_dispatch:
+    inputs:
+      force_ios:
+        description: 'Run the iOS build and simulator suite even when no iOS path changed'
+        required: false
+        default: false
+        type: boolean
 
 # One run per workflow per branch: a superseded run's answer is about code the
 # branch no longer has, and while it finishes it holds the runner that the run
@@ -49,7 +73,82 @@ permissions:
   contents: read
 
 jobs:
+  # Changed-paths detection (#278). `ios_needed` is true when the diff
+  # touches a path the iOS build or simulator suite can say something
+  # about: `ios/**` plus the data files the app bundles (the list
+  # scripts/check-app-path-filters.mjs holds to ios/project.yml).
+  # A called run forces it true (`force_ios` defaults true above); a manual
+  # dispatch forces it only when its input says so, and otherwise compares
+  # the dispatched ref against `main`; a pull request compares base..head.
+  # Detection that cannot run fails this job, and the attach job refuses to
+  # report success on a failed detection — a check that cannot run keeps,
+  # never passes.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      ios_needed: ${{ steps.paths.outputs.ios_needed }}
+    env:
+      # One pattern per line; `*` crosses `/` in the shell `case` below, so
+      # `ios/**` covers the whole tree. Keep in sync with the bundle — the
+      # checker fails when a bundled data file is missing from this list.
+      IOS_PATHS: |
+        ios/**
+        data/reykjavik-form.json
+        data/relay-request.json
+        data/category-labels.json
+        data/relay-outcomes.json
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether the iOS suite is needed
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          FORCE_IOS: ${{ inputs.force_ios }}
+        run: |
+          set -euo pipefail
+          needed=false
+          reason=""
+          if [ "$FORCE_IOS" = "true" ]; then
+            needed=true
+            reason="force_ios is true (called run, or requested on dispatch)"
+          elif [ "$EVENT" = "pull_request" ]; then
+            files=$(git diff --name-only "$PR_BASE..$PR_HEAD")
+          elif [ "$EVENT" = "workflow_dispatch" ]; then
+            git fetch --no-tags origin main
+            files=$(git diff --name-only FETCH_HEAD...HEAD)
+          else
+            files=""
+            reason="event $EVENT has no diff to compare"
+          fi
+          if [ -z "$reason" ]; then
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              while IFS= read -r pattern; do
+                [ -n "$pattern" ] || continue
+                # shellcheck disable=SC2254
+                case "$file" in
+                  $pattern) needed=true; echo "$file matches $pattern"; break ;;
+                esac
+              done <<EOF2
+          $IOS_PATHS
+          EOF2
+              [ "$needed" = "true" ] && break
+            done <<EOF
+          $files
+          EOF
+            [ "$needed" = "true" ] || reason="no changed path matches IOS_PATHS"
+          fi
+          echo "ios_needed=$needed: $reason"
+          echo "ios_needed=$needed" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: changes
+    if: needs.changes.outputs.ios_needed == 'true'
     runs-on: macos-latest
     defaults:
       run:
@@ -132,7 +231,13 @@ jobs:
   #
   # A separate job rather than another step in `build`, so a UI failure and a
   # compile failure are never diagnosed as each other.
-  uitest:
+  # Renamed from `uitest` (#278): the required context of that name is now
+  # reported by the attach job below, so exactly one check carries it. This
+  # job reports as `uitest (simulator)`.
+  simulator:
+    name: uitest (simulator)
+    needs: changes
+    if: needs.changes.outputs.ios_needed == 'true'
     runs-on: macos-latest
     defaults:
       run:
@@ -276,3 +381,45 @@ jobs:
           name: Borgarland-uitest-results
           path: ios/build/uitest.xcresult
           retention-days: 14
+
+  # The required `uitest` context (#278). Always runs (`if: always()`), and
+  # is the only job carrying this name, so branch protection sees exactly
+  # one `uitest` check on every pull request: success when the iOS suite
+  # was not needed, and a mirror of the needed jobs' result when it was —
+  # a needed job that failed or was cancelled fails this job too. A failed
+  # `changes` job fails it as well: detection that could not run must not
+  # report a pass.
+  attach:
+    name: uitest
+    needs: [changes, build, simulator]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report the suite verdict under the required name
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          IOS_NEEDED: ${{ needs.changes.outputs.ios_needed }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          SIMULATOR_RESULT: ${{ needs.simulator.result }}
+        run: |
+          set -eu
+          echo "changes=$CHANGES_RESULT ios_needed=${IOS_NEEDED:-} build=$BUILD_RESULT simulator=$SIMULATOR_RESULT"
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "::error::changed-paths detection did not succeed (result: $CHANGES_RESULT), so no verdict can be reported"
+            exit 1
+          fi
+          if [ "$IOS_NEEDED" != "true" ] && [ "$IOS_NEEDED" != "false" ]; then
+            echo "::error::changed-paths detection reported ios_needed='${IOS_NEEDED:-}', which is neither true nor false"
+            exit 1
+          fi
+          if [ "$IOS_NEEDED" = "false" ]; then
+            echo "the iOS suite was not needed for this change; reporting success without a simulator run"
+            exit 0
+          fi
+          if [ "$BUILD_RESULT" = "success" ] && [ "$SIMULATOR_RESULT" = "success" ]; then
+            echo "the iOS suite was needed and succeeded"
+            exit 0
+          fi
+          echo "::error::a needed iOS job did not succeed (build=$BUILD_RESULT, simulator=$SIMULATOR_RESULT)"
+          exit 1
