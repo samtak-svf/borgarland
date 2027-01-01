@@ -114,8 +114,15 @@ settings:
     # MARKETING_VERSION moves to 0.1.3 with it, and so does versionName in
     # android/app/build.gradle.kts, because Android 0.1.3 carries the same
     # field.
+    #
+    # 11: the first build that runs natively on iPad. TARGETED_DEVICE_FAMILY
+    # becomes "1,2" (#282), so an iPad runs the app at its own size instead of
+    # as an iPhone app in compatibility mode; orientations stay portrait on
+    # both families (see the ~ipad key below). MARKETING_VERSION does not
+    # move: this is an iOS-only upload counter advance, and Android's
+    # versionName already reads 0.1.3.
     MARKETING_VERSION: "0.1.3"
-    CURRENT_PROJECT_VERSION: 10
+    CURRENT_PROJECT_VERSION: 11
   configs:
     # Explicit rather than left to XcodeGen's preset, because RelayClient
     # selects the relay host on `#if DEBUG` (#29). Getting this wrong is
