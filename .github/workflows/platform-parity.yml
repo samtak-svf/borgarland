@@ -18,6 +18,7 @@ on:
       - 'ios/**'
       - 'data/platform-parity.json'
       - 'scripts/check-parity.mjs'
+      - 'scripts/check-ipad-config.mjs'
       - '.github/workflows/platform-parity.yml'
   push:
     branches: [main]
@@ -51,6 +52,11 @@ jobs:
       # No dependencies: the checker is plain node, like every other script here.
       - name: Report what each platform has
         run: node scripts/check-parity.mjs
+
+      # The iPad family and orientations are a decision in ios/project.yml,
+      # pinned by a checker in the same idiom as the parity one above.
+      - name: Check the iPad family and orientations
+        run: node scripts/check-ipad-config.mjs
 
       # The table above is printed even when the job passes, so a reviewer can
       # see the current shape of both apps without running anything.

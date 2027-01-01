@@ -193,6 +193,17 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        # The iPad orientation decision, made rather than defaulted
+        # (scripts/check-ipad-config.mjs pins it): portrait only, like the
+        # iPhone. The app opens on the camera, and CameraPreview has no
+        # rotation path — updateUIView sets only the video gravity and
+        # nothing in ios/Sources sets a video orientation — so a landscape
+        # iPad would frame the shot sideways even though the uploaded bytes
+        # are EXIF-uprighted by PhotoUpload.prepare. Landscape arrives with
+        # preview rotation and a real-iPad capture proving it, not by adding
+        # a string here.
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
         ITSAppUsesNonExemptEncryption: false
         # The three permission strings, in Icelandic because they are user-facing.
         NSCameraUsageDescription: >-
@@ -221,7 +232,10 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: is.borgarland
-        TARGETED_DEVICE_FAMILY: "1"
+        # "1,2": iPhone and iPad, native on both instead of an iPhone app in
+        # iPad compatibility mode. The UITests target below stays "1" on
+        # purpose — ios-ci.yml resolves an iPhone simulator for it.
+        TARGETED_DEVICE_FAMILY: "1,2"
         # Names the icon set inside Resources/Assets.xcassets. The Info.plist's
         # CFBundleIconName above names the same set; the build needs this one
         # to compile the catalogue and the upload needs that one to accept it.
